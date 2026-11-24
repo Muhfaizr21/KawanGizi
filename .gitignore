@@ -26,6 +26,7 @@ backend/model_ai/token.json
 !.env.example
 .aider*
 
+
 # Python cache & bytecode
 __pycache__/
 *.py[cod]
@@ -34,3 +35,9 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+
+/dokumen
+
+
+# Flutter Mobile Project
+kawangizi/
