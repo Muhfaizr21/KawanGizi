@@ -55,7 +55,7 @@ MENU_LABEL_ID: dict[str, str] = {
     'train': 'data latih',
     'valid': 'data validasi',
 
-    # Kelas checkpoint buah.pt (26 sayur/buah) -> nama tampilan Indonesia.
+    # Kelas sayur/buah umum (termasuk padanan nama Inggris) -> nama tampilan Indonesia.
     # Kunci memakai bentuk ternormalisasi _key (spasi/tanda hubung -> garis bawah).
     'avocado': 'alpukat',
     'beans': 'kacang',
@@ -85,15 +85,15 @@ MENU_LABEL_ID: dict[str, str] = {
     'vegetable_marrow': 'labu air',
 
     # Kelas model lama minuman(susu).pt (merek susu); tidak lagi dipakai
-    # karena model penamaan kini makanan_minuman.pt (kelas 'susu').
+    # karena model penamaan kini namamakanan.pt (kelas 'susu').
     'milk_life': 'Susu Milk Life',
     'susu_frisian_flag': 'Susu Frisian Flag',
     'susu_ultramilk': 'Susu Ultra Milk',
 
-    # Kelas minuman pada makanan_minuman.pt -> nama tampilan Indonesia.
+    # Kelas minuman pada namamakanan.pt -> nama tampilan Indonesia.
     'susu': 'Susu',
 
-    # Kelas makanan pokok pada makanan_minuman.pt -> nama tampilan Indonesia.
+    # Kelas makanan pokok pada namamakanan.pt -> nama tampilan Indonesia.
     'mie_goreng': 'Mie Goreng',
     'nasi_goreng': 'Nasi Goreng',
     'nasi_kuning': 'Nasi Kuning',
@@ -104,6 +104,16 @@ MENU_LABEL_ID: dict[str, str] = {
 FRESHNESS_LABEL_ID: dict[str, str] = {
     'Fresh': 'Segar',
     'Spoiled': 'Basi',
+}
+
+# Kelas buah/sayur pada checkpoint kesegaranbuah.pt -> nama tampilan Indonesia.
+PRODUCE_LABEL_ID: dict[str, str] = {
+    'apple': 'Apel',
+    'banana': 'Pisang',
+    'bitter_gourd': 'Pare',
+    'capsicum': 'Paprika',
+    'orange': 'Jeruk',
+    'tomato': 'Tomat',
 }
 
 
@@ -119,7 +129,19 @@ def menu_label(class_name: str) -> str:
 
 
 def freshness_label(class_name: str) -> str:
-    """Kembalikan nama tampilan Indonesia untuk kelas kesegaran."""
+    """Kembalikan nama tampilan Indonesia untuk kelas kesegaran.
+
+    Checkpoint kesegaranbuah.pt memakai kelas gabungan seperti `fresh_apple`
+    dan `stale_tomato`; keduanya ditampilkan sebagai "<buah> Segar/Basi".
+    """
     if not class_name or not class_name.strip():
         return ''
-    return FRESHNESS_LABEL_ID.get(class_name.strip(), class_name)
+    raw = class_name.strip()
+    if raw in FRESHNESS_LABEL_ID:
+        return FRESHNESS_LABEL_ID[raw]
+    key = _key(raw)
+    for prefix, state in (('fresh_', 'Segar'), ('stale_', 'Basi')):
+        if key.startswith(prefix):
+            produce = PRODUCE_LABEL_ID.get(key[len(prefix):], key[len(prefix):].replace('_', ' ').title())
+            return f'{produce} {state}'
+    return raw

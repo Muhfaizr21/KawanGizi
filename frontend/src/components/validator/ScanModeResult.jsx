@@ -71,6 +71,17 @@ function clampUnit(value) {
   return Math.max(0, Math.min(1, numeric))
 }
 
+function riskBadgeClass(risk) {
+  const value = String(risk || '').toLowerCase()
+  if (value.includes('high') || value.includes('tinggi')) {
+    return 'border-rose-200 bg-rose-50 text-rose-700'
+  }
+  if (value.includes('medium') || value.includes('sedang')) {
+    return 'border-amber-200 bg-amber-50 text-amber-700'
+  }
+  return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+}
+
 function compartmentQuad(compartment) {
   const quad = compartment?.bboxQuadNorm
   if (Array.isArray(quad) && quad.length === 4) return quad
@@ -88,57 +99,63 @@ function TrayOverlay({ src, compartments, onPreviewClick }) {
     <div
       onClick={onPreviewClick}
       title="Ketuk untuk membuka foto full-screen (Zoom & Rotasi)"
-      className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-xs cursor-pointer group"
+      className="relative flex items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-xs cursor-pointer group"
     >
-      <img
-        src={src}
-        alt="Foto hidangan dengan analisis sekat nampan"
-        className="block w-full h-auto max-h-[340px] object-cover group-hover:scale-[1.01] transition-transform duration-200"
-      />
-      <svg
-        viewBox="0 0 1000 1000"
-        preserveAspectRatio="none"
-        className="absolute inset-0 h-full w-full pointer-events-none"
-        aria-hidden="true"
-      >
-        {compartments.map((compartment) => {
-          const quad = compartmentQuad(compartment)
-          if (!quad) return null
-          const style = COMPARTMENT_STYLE[compartment.status] || COMPARTMENT_STYLE.review
-          const points = quad.map(([x, y]) => `${clampUnit(x) * 1000},${clampUnit(y) * 1000}`).join(' ')
-          return (
-            <polygon
-              key={compartment.cell}
-              points={points}
-              fill={style.fill}
-              stroke={style.stroke}
-              strokeWidth="3.5"
-              vectorEffect="non-scaling-stroke"
-            />
-          )
-        })}
-      </svg>
-      <div className="pointer-events-none absolute inset-0">
-        {compartments.map((compartment) => {
-          const quad = compartmentQuad(compartment)
-          if (!quad) return null
-          const center = quad.reduce((sum, [x, y]) => [sum[0] + x / 4, sum[1] + y / 4], [0, 0])
-          const style = COMPARTMENT_STYLE[compartment.status] || COMPARTMENT_STYLE.review
-          return (
-            <span
-              key={`label-${compartment.cell}`}
-              className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white/95 px-2 py-0.5 font-mono text-[9px] font-extrabold shadow-md"
-              style={{
-                left: `${clampUnit(center[0]) * 100}%`,
-                top: `${clampUnit(center[1]) * 100}%`,
-                borderColor: style.stroke,
-                color: style.stroke,
-              }}
-            >
-              {compartment.cell}
-            </span>
-          )
-        })}
+      {/* Pembungkus ini mengecil mengikuti ukuran gambar sebenarnya. Overlay
+          absolut di dalamnya memakai koordinat normalisasi (0-1) terhadap foto,
+          jadi harus menempel ke kotak gambar, bukan kotak kartu. object-cover
+          dilarang di sini karena memotong foto dan menggeser bounding box. */}
+      <div className="relative inline-block max-w-full">
+        <img
+          src={src}
+          alt="Foto hidangan dengan analisis sekat nampan"
+          className="block max-w-full max-h-[340px] w-auto h-auto object-contain group-hover:scale-[1.01] transition-transform duration-200"
+        />
+        <svg
+          viewBox="0 0 1000 1000"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full pointer-events-none"
+          aria-hidden="true"
+        >
+          {compartments.map((compartment) => {
+            const quad = compartmentQuad(compartment)
+            if (!quad) return null
+            const style = COMPARTMENT_STYLE[compartment.status] || COMPARTMENT_STYLE.review
+            const points = quad.map(([x, y]) => `${clampUnit(x) * 1000},${clampUnit(y) * 1000}`).join(' ')
+            return (
+              <polygon
+                key={compartment.cell}
+                points={points}
+                fill={style.fill}
+                stroke={style.stroke}
+                strokeWidth="3.5"
+                vectorEffect="non-scaling-stroke"
+              />
+            )
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0">
+          {compartments.map((compartment) => {
+            const quad = compartmentQuad(compartment)
+            if (!quad) return null
+            const center = quad.reduce((sum, [x, y]) => [sum[0] + x / 4, sum[1] + y / 4], [0, 0])
+            const style = COMPARTMENT_STYLE[compartment.status] || COMPARTMENT_STYLE.review
+            return (
+              <span
+                key={`label-${compartment.cell}`}
+                className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white/95 px-2 py-0.5 font-mono text-[9px] font-extrabold shadow-md"
+                style={{
+                  left: `${clampUnit(center[0]) * 100}%`,
+                  top: `${clampUnit(center[1]) * 100}%`,
+                  borderColor: style.stroke,
+                  color: style.stroke,
+                }}
+              >
+                {compartment.cell}
+              </span>
+            )
+          })}
+        </div>
       </div>
 
       {/* Interactive Zoom/Rotate Badge Hint */}
@@ -206,6 +223,21 @@ export function KelayakanCard({ report, compartments, preview, onPreviewClick })
   const StatusIcon = style.icon
   const score = Math.max(0, Math.min(100, Number(report.skor_kesegaran) || 0))
   const indicators = Array.isArray(report.indikator_visual) ? report.indikator_visual : []
+  const spoilage = Array.isArray(report.spoilage_items) ? report.spoilage_items : []
+  const warningTone =
+    report.status_kelayakan === 'Tidak Layak Konsumsi'
+      ? {
+          box: 'border-rose-200 bg-rose-50',
+          icon: 'text-rose-600',
+          label: 'text-rose-700',
+          text: 'text-rose-800',
+        }
+      : {
+          box: 'border-amber-200 bg-amber-50',
+          icon: 'text-amber-600',
+          label: 'text-amber-700',
+          text: 'text-amber-800',
+        }
 
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -240,13 +272,13 @@ export function KelayakanCard({ report, compartments, preview, onPreviewClick })
         </div>
 
         {report.peringatan_keamanan ? (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+          <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${warningTone.box}`}>
+            <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${warningTone.icon}`} />
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-widest text-rose-700">
+              <p className={`text-[10px] font-bold uppercase tracking-widest ${warningTone.label}`}>
                 Peringatan Keamanan
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-rose-800">{report.peringatan_keamanan}</p>
+              <p className={`mt-1 text-xs leading-relaxed ${warningTone.text}`}>{report.peringatan_keamanan}</p>
             </div>
           </div>
         ) : null}
@@ -268,6 +300,83 @@ export function KelayakanCard({ report, compartments, preview, onPreviewClick })
             <p className="mt-1.5 text-xs italic text-slate-400">Tidak ada indikator tambahan.</p>
           )}
         </div>
+
+        {/* Panduan per bahan dari dataset spoilage 42 kelas: objek apa yang
+            terdeteksi, suhu simpan, dan masa tahan acuan. Bukan penetapan
+            layak/tidak layak; keputusan tetap di tangan petugas. */}
+        {spoilage.length ? (
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                Panduan Penyimpanan per Bahan
+              </p>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                {spoilage.length} Bahan
+              </span>
+            </div>
+            <ul className="mt-2 space-y-2">
+              {spoilage.map((item, index) => {
+                const name =
+                  item.nama_tampil ||
+                  item.displayName ||
+                  String(item.kelas_model || item.className || `Bahan ${index + 1}`).replaceAll('_', ' ')
+                const fridgeDays = Number(item.max_fridge_days ?? item.maxFridgeDays)
+                const freezerMonths = Number(item.max_freezer_months ?? item.maxFreezerMonths)
+                const storageTemp = item.storage_temperature_C || item.storageTemperature || '-'
+                const visualSigns = item.visual_signs || item.visualSigns
+                const odorSigns = item.odor_signs || item.odorSigns
+                return (
+                  <li
+                    key={`${item.kelas_model || item.className || name}-${index}`}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-extrabold text-slate-900">{name}</span>
+                      {item.category ? (
+                        <span className="rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+                          {item.category}
+                        </span>
+                      ) : null}
+                      {item.risk ? (
+                        <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${riskBadgeClass(item.risk)}`}>
+                          risiko {item.risk}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-1 gap-1 text-[10px] text-slate-600 sm:grid-cols-3">
+                      <span>
+                        <span className="font-bold text-slate-500">Suhu simpan:</span> {storageTemp}
+                      </span>
+                      <span>
+                        <span className="font-bold text-slate-500">Kulkas:</span>{' '}
+                        {Number.isFinite(fridgeDays) && fridgeDays > 0 ? `${fridgeDays} hari` : '-'}
+                      </span>
+                      <span>
+                        <span className="font-bold text-slate-500">Freezer:</span>{' '}
+                        {Number.isFinite(freezerMonths) && freezerMonths > 0 ? `${freezerMonths} bulan` : '-'}
+                      </span>
+                    </div>
+                    {visualSigns || odorSigns ? (
+                      <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                        {visualSigns ? `Tanda visual: ${visualSigns}` : ''}
+                        {visualSigns && odorSigns ? ' · ' : ''}
+                        {odorSigns ? `Aroma: ${odorSigns}` : ''}
+                      </p>
+                    ) : null}
+                    {item.guideline ? (
+                      <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                        Acuan: {item.guideline}
+                      </p>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="mt-1.5 text-[10px] italic text-slate-400">
+              Nilai acuan dataset spoilage; bukan penetapan layak atau tidak layak konsumsi.
+            </p>
+          </div>
+        ) : null}
 
         {/* Overlay sekat nampan: satu-satunya informasi yang tidak ada di teks ringkasan. */}
         {compartments?.length ? (

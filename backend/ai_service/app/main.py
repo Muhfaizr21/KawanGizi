@@ -1,20 +1,23 @@
-"""AI service MBG: deteksi objek makanan + pengenal nama menu dan kesegaran.
+"""AI service MBG: deteksi objek makanan, penamaan menu, gizi, dan kesegaran.
 
 Dipanggil oleh gateway Go (POST /api/scans) lewat POST /predict-tray
 (dengan fallback POST /predict untuk foto utuh). Jalankan dari folder
 backend/ai_service:
     uvicorn app.main:app --host 127.0.0.1 --port 8083
 
-Arsitektur dua-tahap (two-stage):
-  1. objek_deteksi.pt (detection, 11 kategori umum: buah, lauk, sayur, ...)
+Arsitektur dua-tahap (two-stage) memakai tiga checkpoint di backend/model_ai:
+  1. objekdeteksi.pt (detection, 11 kategori umum: buah, lauk, sayur, ...)
      melokalisasi tiap objek makanan pada foto sehingga recall lebih tinggi.
-  2. makanan_minuman.pt (detection, 34 kelas makanan & minuman Indonesia)
-     menamai tiap crop hasil tahap 1 dengan nama dalam bahasa Indonesia.
+  2. namamakanan.pt (classification, 42 kelas makanan & minuman Indonesia)
+     menamai tiap crop hasil tahap 1. Kelasnya sama persis dengan kunci
+     `kelas_model` pada data/nutrisi_42cls_selaras.csv dan
+     data/spoilage_42cls_selaras.csv, sehingga gizi dan informasi pembusukan
+     dapat dilampirkan per kelas tanpa tabel perantara.
+  3. kesegaranbuah.pt (classification, 12 kelas fresh_/stale_ untuk buah &
+     sayur) menilai kesegaran visual crop buah/sayur.
 
-Kesegaran hidangan diprediksi model klasifikasi terpisah
-(cooked_food_freshness_best.pt). Bila detektor tidak menemukan makanan,
-dipakai pembagian grid nampan baku sebagai fallback; tiap sekat tetap
-dinamai memakai makanan_minuman.pt.
+Bila detektor tidak menemukan makanan, dipakai pembagian grid nampan baku
+sebagai fallback; tiap sekat tetap dinamai memakai namamakanan.pt.
 """
 
 from __future__ import annotations
@@ -22,32 +25,33 @@ from __future__ import annotations
 import os
 import time
 from contextlib import asynccontextmanager
+from io import BytesIO
 
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image, ImageOps
 from ultralytics import YOLO
 
-from app import labels, tray
+from app import catalog, labels, tray
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.normpath(os.path.join(BASE_DIR, '..', '..', 'model_ai'))
-# Model penamaan: detektor 34 kelas makanan & minuman Indonesia
-# (nama kelas sudah berbahasa Indonesia).
+# Model penamaan: classifier 42 kelas makanan & minuman Indonesia.
 MENU_MODEL_PATH = os.environ.get(
     'AI_MENU_MODEL_PATH',
-    os.path.join(MODEL_DIR, 'makanan_minuman.pt'),
+    os.path.join(MODEL_DIR, 'namamakanan.pt'),
 )
 # Model lokalisasi: detektor kategori umum makanan.
 DETECTOR_MODEL_PATH = os.environ.get(
     'AI_DETECTOR_MODEL_PATH',
-    os.path.join(MODEL_DIR, 'objek_deteksi.pt'),
+    os.path.join(MODEL_DIR, 'objekdeteksi.pt'),
 )
-# Model penamaan buah & sayur: detektor 26 kelas sayur/buah.
-PRODUCE_MODEL_PATH = os.environ.get(
-    'AI_PRODUCE_MODEL_PATH',
-    os.path.join(MODEL_DIR, 'buah.pt'),
+# Model kesegaran buah & sayur: classifier 12 kelas fresh_/stale_.
+FRESHNESS_MODEL_PATH = os.environ.get(
+    'AI_FRESHNESS_MODEL_PATH',
+    os.environ.get('AI_MODEL_PATH', os.path.join(MODEL_DIR, 'kesegaranbuah.pt')),
 )
 # Model penyaring non-makanan: detektor COCO (YOLOv8n) untuk membuang objek
 # seperti orang dari hasil pemindaian. Opsional; bila berkas tidak ada,
@@ -55,10 +59,6 @@ PRODUCE_MODEL_PATH = os.environ.get(
 PERSON_MODEL_PATH = os.environ.get(
     'AI_PERSON_MODEL_PATH',
     os.path.join(MODEL_DIR, 'orang.pt'),
-)
-FRESHNESS_MODEL_PATH = os.environ.get(
-    'AI_FRESHNESS_MODEL_PATH',
-    os.environ.get('AI_MODEL_PATH', os.path.join(MODEL_DIR, 'cooked_food_freshness_best.pt')),
 )
 IMG_SIZE = int(os.environ.get('AI_IMGSZ', '224'))
 DET_IMGSZ = int(os.environ.get('AI_DET_IMGSZ', '640'))
@@ -77,23 +77,13 @@ INVALID_MENU_LABELS = {
     if label.strip()
 }
 MAX_COMPARTMENTS = int(os.environ.get('AI_MAX_COMPARTMENTS', '12'))
-# Kategori deteksi yang memakai model buah.pt untuk penamaan buah/sayur.
-PRODUCE_CATEGORIES = {
-    label.strip().lower()
-    for label in os.environ.get('AI_PRODUCE_CATEGORIES', 'buah,sayur').split(',')
-    if label.strip()
-}
-# Kategori deteksi yang memakai makanan_minuman.pt untuk penamaan minuman.
-DRINK_CATEGORIES = {
-    label.strip().lower()
-    for label in os.environ.get('AI_DRINK_CATEGORIES', 'minuman').split(',')
-    if label.strip()
-}
-# Kategori deteksi yang memakai makanan_minuman.pt untuk penamaan makanan pokok.
-STAPLE_CATEGORIES = {
-    label.strip().lower()
-    for label in os.environ.get('AI_STAPLE_CATEGORIES', 'makanan_pokok').split(',')
-    if label.strip()
+# Kelas menu yang punya pasangan pada checkpoint kesegaranbuah.pt.
+MENU_TO_PRODUCE = {
+    'apel': 'apple',
+    'jeruk': 'orange',
+    'tomat': 'tomato',
+    'cabai': 'capsicum',
+    'pisang': 'banana',
 }
 # Kelas COCO "person" dan ambang keyakinan untuk penyaringan orang.
 PERSON_CLASS_ID = int(os.environ.get('AI_PERSON_CLASS_ID', '0'))
@@ -106,23 +96,25 @@ CROP_PAD = float(os.environ.get('AI_CROP_PAD', '0.3'))
 
 _menu_model: YOLO | None = None
 _detector_model: YOLO | None = None
-_produce_model: YOLO | None = None
 _person_model: YOLO | None = None
 _freshness_model: YOLO | None = None
 _menu_names: dict[int, str] = {}
 _detector_names: dict[int, str] = {}
-_produce_names: dict[int, str] = {}
 _freshness_names: dict[int, str] = {}
 _valid_menu_ids: list[int] = []
 
 
+def _display(class_name: str) -> str:
+    """Nama tampilan Indonesia: utamakan CSV, lalu peta label lama."""
+    return catalog.display_name(class_name) or labels.menu_label(class_name)
+
+
 def _load_model() -> None:
-    global _menu_model, _detector_model, _produce_model, _person_model, _freshness_model
-    global _menu_names, _detector_names, _produce_names, _freshness_names, _valid_menu_ids
+    global _menu_model, _detector_model, _person_model, _freshness_model
+    global _menu_names, _detector_names, _freshness_names, _valid_menu_ids
     for path in (
         MENU_MODEL_PATH,
         DETECTOR_MODEL_PATH,
-        PRODUCE_MODEL_PATH,
         FRESHNESS_MODEL_PATH,
     ):
         if not os.path.exists(path):
@@ -130,21 +122,17 @@ def _load_model() -> None:
 
     _menu_model = YOLO(MENU_MODEL_PATH)
     _detector_model = YOLO(DETECTOR_MODEL_PATH)
-    _produce_model = YOLO(PRODUCE_MODEL_PATH)
     _freshness_model = YOLO(FRESHNESS_MODEL_PATH)
-    if _menu_model.task != 'detect':
-        raise RuntimeError('Model menu makanan_minuman harus berupa checkpoint detection YOLO.')
+    if _menu_model.task != 'classify':
+        raise RuntimeError('Model menu namamakanan harus berupa checkpoint classification YOLO.')
     if _detector_model.task != 'detect':
         raise RuntimeError('Model deteksi objek harus berupa checkpoint detection YOLO.')
-    if _produce_model.task != 'detect':
-        raise RuntimeError('Model buah/sayur harus berupa checkpoint detection YOLO.')
     if _freshness_model.task != 'classify':
         raise RuntimeError('Model kesegaran harus berupa checkpoint klasifikasi YOLO.')
     _menu_names = {int(k): str(v) for k, v in _menu_model.names.items()}
     _detector_names = {int(k): str(v) for k, v in _detector_model.names.items()}
-    _produce_names = {int(k): str(v) for k, v in _produce_model.names.items()}
     _freshness_names = {int(k): str(v) for k, v in _freshness_model.names.items()}
-    if not all((_menu_names, _detector_names, _produce_names, _freshness_names)):
+    if not all((_menu_names, _detector_names, _freshness_names)):
         raise RuntimeError('Checkpoint tidak memiliki metadata kelas.')
 
     if os.path.exists(PERSON_MODEL_PATH):
@@ -165,10 +153,10 @@ def _load_model() -> None:
 
     print(f'Model menu dimuat: {MENU_MODEL_PATH} ({len(_menu_names)} kelas: {_menu_names})')
     print(f'Model deteksi dimuat: {DETECTOR_MODEL_PATH} ({len(_detector_names)} kelas: {_detector_names})')
-    print(f'Model buah/sayur dimuat: {PRODUCE_MODEL_PATH} ({len(_produce_names)} kelas: {_produce_names})')
     if _person_model is not None:
         print(f'Model penyaring orang dimuat: {PERSON_MODEL_PATH}')
     print(f'Model kesegaran dimuat: {FRESHNESS_MODEL_PATH} ({len(_freshness_names)} kelas: {_freshness_names})')
+    print(f'Katalog gizi dimuat: {len(catalog.NUTRITION)} kelas; spoilage: {len(catalog.SPOILAGE)} kelas')
     print(f'Kelas menu valid dipakai untuk prediksi: {len(_valid_menu_ids)}')
 
 
@@ -209,7 +197,6 @@ def health() -> dict:
     loaded = (
         _menu_model is not None
         and _detector_model is not None
-        and _produce_model is not None
         and _freshness_model is not None
     )
     return {
@@ -220,7 +207,6 @@ def health() -> dict:
             'path': MENU_MODEL_PATH,
             'task': _menu_model.task if _menu_model is not None else None,
             'classes': list(_menu_names.values()),
-            'categories': sorted(DRINK_CATEGORIES | STAPLE_CATEGORIES),
         },
         'detector_model': {
             'loaded': _detector_model is not None,
@@ -229,13 +215,6 @@ def health() -> dict:
             'classes': list(_detector_names.values()),
             'non_food_categories': sorted(NON_FOOD_CATEGORIES),
         },
-        'produce_model': {
-            'loaded': _produce_model is not None,
-            'path': PRODUCE_MODEL_PATH,
-            'task': _produce_model.task if _produce_model is not None else None,
-            'classes': list(_produce_names.values()),
-            'categories': sorted(PRODUCE_CATEGORIES),
-        },
         'person_model': {
             'loaded': _person_model is not None,
             'path': PERSON_MODEL_PATH,
@@ -243,7 +222,19 @@ def health() -> dict:
             'confidence': PERSON_CONF,
             'overlap': PERSON_OVERLAP,
         },
-        'freshness_model': {'loaded': _freshness_model is not None, 'classes': list(_freshness_names.values())},
+        'freshness_model': {
+            'loaded': _freshness_model is not None,
+            'path': FRESHNESS_MODEL_PATH,
+            'classes': list(_freshness_names.values()),
+        },
+        'nutrition_catalog': {
+            'path': catalog.NUTRITION_CSV,
+            'classes': len(catalog.NUTRITION),
+        },
+        'spoilage_catalog': {
+            'path': catalog.SPOILAGE_CSV,
+            'classes': len(catalog.SPOILAGE),
+        },
         'naming': {'crop_pad': CROP_PAD},
         'tray': {
             'rows': tray.DEFAULT_ROWS,
@@ -256,10 +247,26 @@ def health() -> dict:
 def _decode(raw: bytes) -> np.ndarray:
     if not raw:
         raise HTTPException(status_code=400, detail='file gambar kosong')
-    img = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
-    if img is None:
-        raise HTTPException(status_code=400, detail='gambar tidak valid')
-    return img
+    # Terapkan orientasi EXIF lebih dulu supaya koordinat kotak deteksi sejajar
+    # dengan foto yang diputar browser. cv2.imdecode mengabaikan tag orientasi,
+    # sehingga foto ponsel bisa tampil tegak di UI tetapi diproses menyamping.
+    try:
+        with Image.open(BytesIO(raw)) as photo:
+            upright = ImageOps.exif_transpose(photo)
+            rgb = np.asarray(upright.convert('RGB'))
+        img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        if img.size == 0:
+            raise ValueError('gambar kosong setelah dekode')
+        return img
+    except HTTPException:
+        raise
+    except Exception:
+        # Format yang tidak dikenali PIL (mis. HEIC tanpa plugin) tetap dicoba
+        # lewat OpenCV agar perilaku lama tidak hilang.
+        img = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise HTTPException(status_code=400, detail='gambar tidak valid')
+        return img
 
 
 def _iter_boxes(result) -> list:
@@ -267,59 +274,41 @@ def _iter_boxes(result) -> list:
     return list(boxes) if boxes is not None else []
 
 
-def _rank_detections(boxes, names: dict[int, str]) -> list[tuple[int, float]]:
-    """Urutkan kelas dari confidence deteksi terbesar (kelas di `names` saja)."""
-    ranked: list[tuple[int, float]] = []
-    if boxes is None:
-        return ranked
-    for index in range(len(boxes)):
-        class_id = int(boxes.cls[index])
-        if class_id not in names:
-            continue
-        ranked.append((class_id, float(boxes.conf[index])))
+def _rank_classifications(result, names: dict[int, str], top_k: int = 5) -> list[tuple[int, float]]:
+    """Urutkan kelas classifier dari probabilitas terbesar (kelas di `names` saja)."""
+    probs = getattr(result, 'probs', None)
+    if probs is None:
+        return []
+    values = [float(p) for p in probs.data.tolist()]
+    ranked = [
+        (index, value)
+        for index, value in enumerate(values)
+        if index in names
+    ]
     ranked.sort(key=lambda item: item[1], reverse=True)
-    return ranked
+    return ranked[:top_k]
 
 
-def _append_candidates(
-    candidates: list[dict],
-    model,
-    names: dict[int, str],
-    image: np.ndarray,
-    valid_ids: list[int] | None = None,
-) -> None:
-    """Tambah kandidat kelas dari satu model detektor ke daftar kandidat."""
-    result = model.predict(
-        image, imgsz=DET_IMGSZ, conf=DET_CONF, iou=DET_IOU, device='cpu', verbose=False
+def _append_candidates(candidates: list[dict], image: np.ndarray) -> None:
+    """Tambah kandidat kelas dari classifier namamakanan.pt ke daftar kandidat."""
+    result = _menu_model.predict(
+        image, imgsz=IMG_SIZE, device='cpu', verbose=False
     )[0]
-    for class_id, confidence in _rank_detections(result.boxes, names):
-        if valid_ids is not None and class_id not in valid_ids:
+    for class_id, confidence in _rank_classifications(result, _menu_names):
+        if class_id not in _valid_menu_ids:
             continue
-        name = names.get(class_id, '')
+        name = _menu_names.get(class_id, '')
         candidates.append(
             {
                 'class_name': name,
-                'display': labels.menu_label(name),
+                'display': _display(name),
                 'confidence': confidence,
             }
         )
 
 
-def _category_model(category: str):
-    """Model penamaan otoritatif untuk sebuah kategori deteksi (atau None)."""
-    if category in STAPLE_CATEGORIES or category in DRINK_CATEGORIES:
-        return _menu_model, _menu_names
-    if category in PRODUCE_CATEGORIES:
-        return _produce_model, _produce_names
-    return None
-
-
 def _infer_category(img: np.ndarray) -> str:
-    """Kategori objek_deteksi.pt paling meyakinkan pada satu gambar/crop.
-
-    Dipakai saat kategori belum diketahui (mis. isi satu sekat nampan pada
-    fallback grid) agar pemilihan model penamaan tetap tepat.
-    """
+    """Kategori objekdeteksi.pt paling meyakinkan pada satu gambar/crop."""
     det = _detector_model.predict(
         img, imgsz=DET_IMGSZ, conf=DET_CONF, iou=DET_IOU, device='cpu', verbose=False
     )[0]
@@ -339,27 +328,15 @@ def _infer_category(img: np.ndarray) -> str:
 def _name_candidates(image: np.ndarray, category: str) -> list[dict]:
     """Kandidat nama makanan Indonesia untuk satu gambar/crop.
 
-     Satu crop hanya dinilai oleh satu model otoritatif, sesuai kategori
-    objek_deteksi.pt, agar confidence antar model tidak saling mengganggu:
-    makanan_minuman.pt untuk makanan_pokok (nasi kuning/putih/goreng, mie goreng)
-    sekaligus minuman (susu), dan buah.pt untuk buah/sayur. Kategori lain
-    (lauk, kue, sop, sambal, dll.) dinamai makanan_minuman.pt. Kategori kosong
-    ditaksir lebih dulu dari citra.
+    Seluruh crop dinilai oleh classifier namamakanan.pt (42 kelas). Kategori
+    non-makanan dari objekdeteksi.pt (mis. uang) tidak dinamai.
     """
     cat = (category or '').strip().lower()
-    if not cat:
-        cat = _infer_category(image).strip().lower()
+    if cat and cat in NON_FOOD_CATEGORIES:
+        return []
 
-    category_model = _category_model(cat)
-    if category_model is not None:
-        candidates: list[dict] = []
-        _append_candidates(candidates, category_model[0], category_model[1], image)
-        if candidates:
-            candidates.sort(key=lambda item: item['confidence'], reverse=True)
-            return candidates
-
-    candidates = []
-    _append_candidates(candidates, _menu_model, _menu_names, image, _valid_menu_ids)
+    candidates: list[dict] = []
+    _append_candidates(candidates, image)
     candidates.sort(key=lambda item: item['confidence'], reverse=True)
     return candidates
 
@@ -389,11 +366,7 @@ def _covered_by_person(
     persons: list[tuple[int, int, int, int]],
     threshold: float = PERSON_OVERLAP,
 ) -> bool:
-    """True bila kotak objek sebagian besar tertutup kotak orang.
-
-    Sebagian besar (bukan sekadar bersinggungan) agar makanan yang tampak di
-    dekat/ sekeliling orang tidak ikut dibuang.
-    """
+    """True bila kotak objek sebagian besar tertutup kotak orang."""
     if not persons:
         return False
     x1, y1, x2, y2 = box
@@ -410,11 +383,7 @@ def _covered_by_person(
 
 
 def _best_food_crop(img: np.ndarray) -> tuple[np.ndarray | None, str]:
-    """Crop objek makanan dengan confidence deteksi tertinggi dari objek_deteksi.pt.
-
-    Objek non-makanan (mis. uang) dan objek yang sebagian besar tertutup orang
-    dilewati. Mengembalikan (crop, kategori); (None, '') bila tak ada objek makanan.
-    """
+    """Crop objek makanan dengan confidence deteksi tertinggi dari objekdeteksi.pt."""
     height, width = img.shape[:2]
     persons = _person_boxes(img)
     det = _detector_model.predict(
@@ -444,7 +413,7 @@ def _best_food_crop(img: np.ndarray) -> tuple[np.ndarray | None, str]:
 
 
 def _predict_menu(img: np.ndarray) -> tuple[int, str, float, dict[str, float]]:
-    """Menu utama foto: lokalisasi objek lalu penamaan makanan Indonesia."""
+    """Menu utama foto: lokalisasi objek lalu klasifikasi makanan Indonesia."""
     crop, category = _best_food_crop(img)
     if crop is not None:
         candidates = _name_candidates(crop, category)
@@ -458,27 +427,96 @@ def _predict_menu(img: np.ndarray) -> tuple[int, str, float, dict[str, float]]:
 
 
 def _predict_freshness(img: np.ndarray) -> tuple[int, str, float, dict[str, float]]:
+    """Klasifikasi kesegaran buah/sayur dari kesegaranbuah.pt.
+
+    Kelas mentah (mis. `fresh_apple`) dipertahankan agar Go dapat memakai
+    awalan fresh_/stale_. Probabilitas gabungan `Fresh` dan `Spoiled` ikut
+    dikirim supaya skor visual tetap terbaca oleh klien lama.
+    """
     result = _freshness_model.predict(img, imgsz=IMG_SIZE, device='cpu', verbose=False)[0]
     probs = result.probs
     if probs is None:
         raise HTTPException(status_code=500, detail='model kesegaran tidak menghasilkan probabilitas')
     values = [float(p) for p in probs.data.tolist()]
     freshness_id = int(probs.top1)
-    return (
-        freshness_id,
-        _freshness_names.get(freshness_id, str(freshness_id)),
-        values[freshness_id],
-        {_freshness_names.get(idx, str(idx)): prob for idx, prob in enumerate(values)},
-    )
+    top_name = _freshness_names.get(freshness_id, str(freshness_id))
+
+    raw = {
+        _freshness_names.get(idx, str(idx)): prob
+        for idx, prob in enumerate(values)
+    }
+    fresh_sum = 0.0
+    spoiled_sum = 0.0
+    for name, prob in raw.items():
+        low = name.strip().lower()
+        if low.startswith('fresh') or low == 'segar':
+            fresh_sum += prob
+        elif low.startswith(('stale', 'spoiled', 'rotten', 'bad')) or low == 'busuk':
+            spoiled_sum += prob
+    probabilities = {'Fresh': fresh_sum, 'Spoiled': spoiled_sum, **raw}
+    return freshness_id, top_name, raw.get(top_name, values[freshness_id]), probabilities
+
+
+def _produce_freshness(crop: np.ndarray, produce: str) -> dict | None:
+    """Kesegaran visual untuk satu jenis buah/sayur tertentu.
+
+    Hanya probabilitas `fresh_<produce>` dan `stale_<produce>` yang dipakai,
+    supaya hasil tidak tertukar dengan jenis buah/sayur lain dalam satu foto.
+    """
+    result = _freshness_model.predict(crop, imgsz=IMG_SIZE, device='cpu', verbose=False)[0]
+    probs = result.probs
+    if probs is None:
+        return None
+    values = [float(p) for p in probs.data.tolist()]
+    by_name = {
+        _freshness_names.get(idx, str(idx)).strip().lower(): value
+        for idx, value in enumerate(values)
+    }
+    fresh_key = f'fresh_{produce}'
+    stale_key = f'stale_{produce}'
+    fresh_p = by_name.get(fresh_key, 0.0)
+    stale_p = by_name.get(stale_key, 0.0)
+    total = fresh_p + stale_p
+    if total <= 0:
+        return None
+    if fresh_p >= stale_p:
+        return {
+            'class_name': fresh_key,
+            'display_name': labels.freshness_label(fresh_key),
+            'confidence': round(fresh_p / total, 4),
+        }
+    return {
+        'class_name': stale_key,
+        'display_name': labels.freshness_label(stale_key),
+        'confidence': round(stale_p / total, 4),
+    }
+
+
+def _enrich(compartment: dict, crop: np.ndarray, class_name: str) -> None:
+    """Lampirkan gizi, informasi pembusukan, dan kesegaran ke satu sekat."""
+    nutrition = catalog.nutrition_for(class_name)
+    if nutrition is not None:
+        compartment['nutrition'] = nutrition
+    spoilage = catalog.spoilage_for(class_name)
+    if spoilage is not None:
+        compartment['spoilage'] = spoilage
+
+    produce = MENU_TO_PRODUCE.get(catalog.normalize(class_name))
+    if produce:
+        freshness = _produce_freshness(crop, produce)
+        if freshness is not None:
+            compartment['freshness_class_name'] = freshness['class_name']
+            compartment['freshness_display_name'] = freshness['display_name']
+            compartment['freshness_confidence'] = freshness['confidence']
 
 
 def _whole_payload(img: np.ndarray, started: float) -> dict:
     menu_id, menu_class, menu_confidence, menu_probs = _predict_menu(img)
     freshness_id, freshness_class, freshness_confidence, freshness_probs = _predict_freshness(img)
-    return {
+    payload = {
         'menu_class_id': menu_id,
         'menu_class_name': menu_class,
-        'menu_display_name': labels.menu_label(menu_class),
+        'menu_display_name': _display(menu_class),
         'menu_confidence': menu_confidence,
         'freshness_class_id': freshness_id,
         'freshness_class_name': freshness_class,
@@ -488,6 +526,13 @@ def _whole_payload(img: np.ndarray, started: float) -> dict:
         'freshness_class_probabilities': freshness_probs,
         'latency_ms': round((time.perf_counter() - started) * 1000, 2),
     }
+    nutrition = catalog.nutrition_for(menu_class)
+    if nutrition is not None:
+        payload['nutrition'] = nutrition
+    spoilage = catalog.spoilage_for(menu_class)
+    if spoilage is not None:
+        payload['spoilage'] = spoilage
+    return payload
 
 
 def _parse_grid(grid: str | None) -> tuple[int, int]:
@@ -507,7 +552,7 @@ def _parse_grid(grid: str | None) -> tuple[int, int]:
 
 @app.post('/predict')
 async def predict(image: UploadFile = File(...)) -> dict:
-    if _menu_model is None or _detector_model is None or _produce_model is None or _freshness_model is None:
+    if _menu_model is None or _detector_model is None or _freshness_model is None:
         raise HTTPException(status_code=503, detail='model belum dimuat')
     return _whole_payload(_decode(await image.read()), time.perf_counter())
 
@@ -526,8 +571,8 @@ def _normalized_box(
 
 
 def _detect_food_compartments(img: np.ndarray) -> list[dict] | None:
-    """Pendekatan dua-tahap: objek_deteksi.pt melokalisasi tiap objek makanan,
-    lalu tiap crop dinamai makanan_minuman.pt. Kategori non-makanan (mis. uang)
+    """Pendekatan dua-tahap: objekdeteksi.pt melokalisasi tiap objek makanan,
+    lalu tiap crop dinamai namamakanan.pt. Kategori non-makanan (mis. uang)
     dilewati.
 
     Mengembalikan None bila tidak ada objek makanan terdeteksi sehingga caller
@@ -580,33 +625,34 @@ def _detect_food_compartments(img: np.ndarray) -> list[dict] | None:
         x1, y1, x2, y2 = entry['box']
         bbox_norm, quad = _normalized_box(x1, y1, x2, y2, height, width)
         ratio, texture = tray.occupancy(entry['crop'])
-        compartments.append(
-            {
-                'index': index,
-                'row': 0,
-                'col': index,
-                'cell': f'O{index + 1}',
-                'bbox_norm': bbox_norm,
-                'bbox_quad_norm': quad,
-                'empty': False,
-                'food_ratio': round(ratio, 4),
-                'texture': round(texture, 2),
-                'detected_category': entry['category'],
-                'detection_confidence': round(entry['detection_confidence'], 4),
-                'menu_class_id': -1,
-                'menu_class_name': class_name,
-                'menu_display_name': labels.menu_label(class_name),
-                'menu_confidence': round(top_conf, 4),
-                'mixed': False,
-                'alternatives': {item['display']: item['confidence'] for item in candidates[:3]},
-            }
-        )
+        compartment = {
+            'index': index,
+            'row': 0,
+            'col': index,
+            'cell': f'O{index + 1}',
+            'bbox_norm': bbox_norm,
+            'bbox_quad_norm': quad,
+            'empty': False,
+            'food_ratio': round(ratio, 4),
+            'texture': round(texture, 2),
+            'detected_category': entry['category'],
+            'detection_confidence': round(entry['detection_confidence'], 4),
+            'menu_class_id': -1,
+            'menu_class_name': class_name,
+            'menu_display_name': _display(class_name),
+            'menu_confidence': round(top_conf, 4),
+            'mixed': False,
+            'alternatives': {item['display']: item['confidence'] for item in candidates[:3]},
+        }
+        if class_name:
+            _enrich(compartment, entry['name_crop'], class_name)
+        compartments.append(compartment)
     return compartments
 
 
 def _grid_compartments(img: np.ndarray, cells: list[tray.Cell]) -> list[dict]:
     """Pembagian baku grid nampan; fallback bila detektor tidak menemukan
-    objek makanan. Tiap sekat tetap dinamai memakai makanan_minuman.pt."""
+    objek makanan. Tiap sekat tetap dinamai memakai namamakanan.pt."""
     rect = tray.find_tray(img)
     warped, _tray_detected, matrix = tray.normalize_tray(img, rect)
 
@@ -654,25 +700,25 @@ def _grid_compartments(img: np.ndarray, cells: list[tray.Cell]) -> list[dict]:
             continue
 
         top = candidates[0]
-        compartments.append(
-            {
-                'index': index,
-                'row': cell.row,
-                'col': cell.col,
-                'cell': cell.label,
-                'bbox_norm': list(cell.bbox),
-                'bbox_quad_norm': quad,
-                'empty': False,
-                'food_ratio': round(ratio, 4),
-                'texture': round(texture, 2),
-                'menu_class_id': -1,
-                'menu_class_name': top['class_name'],
-                'menu_display_name': top['display'],
-                'menu_confidence': round(top['confidence'], 4),
-                'mixed': False,
-                'alternatives': {item['display']: item['confidence'] for item in candidates[:3]},
-            }
-        )
+        compartment = {
+            'index': index,
+            'row': cell.row,
+            'col': cell.col,
+            'cell': cell.label,
+            'bbox_norm': list(cell.bbox),
+            'bbox_quad_norm': quad,
+            'empty': False,
+            'food_ratio': round(ratio, 4),
+            'texture': round(texture, 2),
+            'menu_class_id': -1,
+            'menu_class_name': top['class_name'],
+            'menu_display_name': top['display'],
+            'menu_confidence': round(top['confidence'], 4),
+            'mixed': False,
+            'alternatives': {item['display']: item['confidence'] for item in candidates[:3]},
+        }
+        _enrich(compartment, crop, top['class_name'])
+        compartments.append(compartment)
     return compartments
 
 
@@ -683,12 +729,12 @@ async def predict_tray(
 ) -> dict:
     """Prediksi seluruh foto sekaligus per sekat nampan.
 
-    Objek makanan dilokalisasi objek_deteksi.pt lalu tiap crop dinamai
-    makanan_minuman.pt; bila detektor tidak menemukan makanan, dipakai grid
+    Objek makanan dilokalisasi objekdeteksi.pt lalu tiap crop dinamai
+    namamakanan.pt; bila detektor tidak menemukan makanan, dipakai grid
     nampan baku sebagai fallback. Koordinat sekat dikembalikan dalam persentase
     terhadap foto asli agar stabil walau resolusi berbeda.
     """
-    if _menu_model is None or _detector_model is None or _produce_model is None or _freshness_model is None:
+    if _menu_model is None or _detector_model is None or _freshness_model is None:
         raise HTTPException(status_code=503, detail='model belum dimuat')
 
     started = time.perf_counter()
@@ -736,11 +782,11 @@ def _pad_box(x1: int, y1: int, x2: int, y2: int, height: int, width: int) -> tup
 
 @app.post('/predict-detect')
 async def predict_detect(image: UploadFile = File(...), conf: str | None = Form(None)) -> dict:
-    """Pendekatan dua-tahap: objek_deteksi.pt melokalisasi bbox + kategori umum,
-    tiap crop dinamai makanan_minuman.pt untuk nama makanan Indonesia. Kategori
+    """Pendekatan dua-tahap: objekdeteksi.pt melokalisasi bbox + kategori umum,
+    tiap crop dinamai namamakanan.pt untuk nama makanan Indonesia. Kategori
     non-makanan (mis. uang) dilewati tahap penamaan.
     """
-    if _menu_model is None or _detector_model is None or _produce_model is None:
+    if _menu_model is None or _detector_model is None:
         raise HTTPException(status_code=503, detail='model belum dimuat')
 
     try:
@@ -778,7 +824,7 @@ async def predict_detect(image: UploadFile = File(...), conf: str | None = Form(
             }
         )
 
-    # Tahap 2: penamaan tiap crop memakai satu model otoritatif sesuai kategori.
+    # Tahap 2: penamaan tiap crop memakai classifier namamakanan.pt.
     named: dict[int, tuple[int, str, float, dict[str, float]]] = {}
     for index, entry in enumerate(boxes):
         if entry['kategori_umum'].strip().lower() in NON_FOOD_CATEGORIES:
@@ -797,17 +843,23 @@ async def predict_detect(image: UploadFile = File(...), conf: str | None = Form(
     items = []
     for index, entry in enumerate(boxes):
         top_id, class_name, top_conf, alternatives = named.get(index, (-1, '', 0.0, {}))
-        items.append(
-            {
-                'kategori_umum': entry['kategori_umum'],
-                'nama_spesifik': labels.menu_label(class_name),
-                'nama_spesifik_asli': class_name,
-                'confidence_deteksi': entry['confidence_deteksi'],
-                'confidence_klasifikasi': round(top_conf, 4),
-                'alternatives': alternatives,
-                'box': entry['box'],
-            }
-        )
+        item = {
+            'kategori_umum': entry['kategori_umum'],
+            'nama_spesifik': _display(class_name),
+            'nama_spesifik_asli': class_name,
+            'confidence_deteksi': entry['confidence_deteksi'],
+            'confidence_klasifikasi': round(top_conf, 4),
+            'alternatives': alternatives,
+            'box': entry['box'],
+        }
+        if class_name:
+            nutrition = catalog.nutrition_for(class_name)
+            if nutrition is not None:
+                item['nutrition'] = nutrition
+            spoilage = catalog.spoilage_for(class_name)
+            if spoilage is not None:
+                item['spoilage'] = spoilage
+        items.append(item)
 
     return {
         'status': 'success',

@@ -62,26 +62,34 @@ func NewNutritionService(repo repositories.NutritionRepository) NutritionService
 // matchThreshold: skor minimum agar sebuah bahan dianggap cocok dengan dataset.
 const matchThreshold = 0.5
 
-// aliases memetakan nama item demo yang tidak ada persis di dataset
-// ke nama kanonik CSV agar nilai demo deterministik dan benar.
+// aliases memetakan nama bahan yang tidak ada persis di dataset 42 kelas
+// ke nama tampilan kanonik agar nilai gizi tetap deterministik dan benar.
 var aliases = map[string][]string{
-	"nasi":                {"Nasi"},
-	"nasi putih":          {"Beras Giling masak (nasi)"},
-	"nasi kuning":         {"Beras Giling masak (nasi)"},
-	"telur dadar suwir":   {"Telur Ayam dadar"},
-	"telur rebus":         {"Telur Ayam"},
-	"telur goreng":        {"Telur Ayam"},
-	"timun":               {"Ketimun"},
-	"selada":              {"Selada"},
-	"salad":               {"Selada"},
-	"ayam":                {"Ayam"},
-	"ayam goreng":         {"Ayam goreng paha"},
-	"pisang":              {"Pisang Ambon"},
-	"susu":                {"Susu Sapi"},
-	"biskuit choco chips": {"Biskuit"},
-	"capcay":              {"Cap cai sayur"},
-	"terong balado":       {"Terong"},
-	"tumis kangkung":      {"Kangkung"},
+	"nasi":                {"Nasi Putih"},
+	"nasi putih":          {"Nasi Putih"},
+	"nasi kuning":         {"Nasi Kuning"},
+	"nasi goreng":         {"Nasi Goreng"},
+	"telur dadar suwir":   {"Telur Dadar"},
+	"telur dadar":         {"Telur Dadar"},
+	"telur rebus":         {"Telur Rebus"},
+	"telur goreng":        {"Telur Ceplok"},
+	"telur ceplok":        {"Telur Ceplok"},
+	"ayam":                {"Ayam Goreng"},
+	"ayam goreng":         {"Ayam Goreng"},
+	"ayam bakar":          {"Ayam Bakar"},
+	"ikan":                {"Ikan Goreng"},
+	"ikan goreng":         {"Ikan Goreng"},
+	"ikan bakar":          {"Ikan Bakar"},
+	"pisang":              {"Pisang"},
+	"susu":                {"Susu"},
+	"biskuit choco chips": {"Biskuit Choco Chips"},
+	"biskuit":             {"Biskuit Choco Chips"},
+	"terong balado":       {"Terong Balado"},
+	"tumis kangkung":      {"Tumis Kangkung"},
+	"kangkung":            {"Tumis Kangkung"},
+	"tahu":                {"Tahu Goreng"},
+	"tempe":               {"Tempe Goreng"},
+	"rendang":             {"Rendang Sapi"},
 }
 
 var tokenPattern = regexp.MustCompile(`[a-z0-9]+`)

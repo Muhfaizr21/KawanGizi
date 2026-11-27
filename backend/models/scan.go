@@ -57,6 +57,10 @@ type KelayakanReport struct {
 	IndikatorVisual    []string `json:"indikator_visual"`
 	PeringatanKeamanan string   `json:"peringatan_keamanan,omitempty"`
 	Rekomendasi        string   `json:"rekomendasi"`
+	// SpoilageItems adalah panduan penyimpanan & daya tahan per kelas bahan
+	// yang terdeteksi, diambil apa adanya dari spoilage_42cls_selaras.csv.
+	// Dipakai UI agar kelayakan tidak disimpulkan dari satu label visual saja.
+	SpoilageItems []SpoilageInfo `json:"spoilage_items,omitempty"`
 }
 
 // NutrisiBahan adalah satu baris bahan pada rincian porsi.
@@ -154,6 +158,13 @@ type CompartmentMatch struct {
 	Mixed            bool    `json:"mixed,omitempty"`
 	Status           string  `json:"status"`
 	Note             string  `json:"note"`
+	// Nutrition dan Spoilage berasal dari layanan AI (dataset 42 kelas) dan
+	// dilampirkan per sekat agar UI dapat menampilkan gizi serta panduan
+	// penyimpanan tanpa inferensi ulang.
+	Nutrition           *NutritionInfo `json:"nutrition,omitempty"`
+	Spoilage            *SpoilageInfo  `json:"spoilage,omitempty"`
+	FreshnessDisplay    string         `json:"freshnessDisplay,omitempty"`
+	FreshnessConfidence float64        `json:"freshnessConfidence,omitempty"`
 }
 
 // BatchIngredient rincian bahan komponen makanan dalam batch produksi.
@@ -200,12 +211,16 @@ type ScanResult struct {
 	Macros              *Macros            `json:"macros,omitempty"`
 	Nutrition           []NutritionMatch   `json:"nutrition,omitempty"`
 	NutritionNote       string             `json:"nutritionNote,omitempty"`
-	Rating              int                `json:"rating,omitempty"`
-	Feedback            string             `json:"feedback,omitempty"`
-	Note                string             `json:"note"`
-	AIClass             string             `json:"aiClass"`
-	AIConfidence        float64            `json:"aiConfidence"`
-	AILatencyMS         float64            `json:"aiLatencyMs,omitempty"`
+	// Spoilage merangkum informasi pembusukan kelas yang terdeteksi (dataset
+	// spoilage 42 kelas): suhu simpan, umur simpan, tanda visual/aroma, risiko.
+	Spoilage     []SpoilageInfo `json:"spoilage,omitempty"`
+	SpoilageNote string         `json:"spoilageNote,omitempty"`
+	Rating       int            `json:"rating,omitempty"`
+	Feedback     string         `json:"feedback,omitempty"`
+	Note         string         `json:"note"`
+	AIClass      string         `json:"aiClass"`
+	AIConfidence float64        `json:"aiConfidence"`
+	AILatencyMS  float64        `json:"aiLatencyMs,omitempty"`
 	// ScanMode is the analysis mode chosen by the validator (kelayanan / nutrisi).
 	ScanMode string `json:"scanMode"`
 	// DuplicateImage true bila foto ini sama dengan pindai yang baru saja

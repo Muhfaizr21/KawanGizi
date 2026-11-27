@@ -148,17 +148,17 @@ curl -s https://<gateway>/api/health
 
 Akurasi klasifikasi hidangan lokal Indonesia seringkali terganggu bila hanya menggunakan satu model monolitik. KawanGizi menerapkan arsitektur inferensi **Two-Stage Multi-Model**:
 
-1. **Tahap 1 — Lokalisasi Wilayah Makanan (`objek_deteksi.pt`)**:
-   Model *YOLOv8 Object Detection* mendeteksi sekat nampan atau posisi makanan (`makanan_pokok`, `lauk`, `sayur`, `buah`, `minuman`). Jika foto terhalang tangan penguji, model penyaring `orang.pt` secara otomatis mengabaikan kontur non-makanan (*person suppression*).
-2. **Tahap 2 — Identifikasi Menu Spesifik (`makanan_minuman.pt` & `buah.pt`)**:
-   Tiap potongan objek (*bounding box crop*) diperlebar dengan *padding konteks 30%*, lalu diprediksi oleh model spesialis makanan Indonesia (34 kelas nusantara seperti Nasi Ayam Panggang, Ikan Bandeng, Sayur Sop, Tempe Bacem) atau model buah & sayur (26 kelas produce).
-3. **Tahap 3 — Evaluasi Kesegaran Pangan (`cooked_food_freshness_best.pt`)**:
-   Model klasifikasi terpisah menganalisis tekstur mikro, kilau minyak, perubahan warna oksidatif, dan tanda dekomposisi untuk mengeluarkan **Skor Kesegaran Visual (0-100%)** dan vonis:
+1. **Tahap 1 — Lokalisasi Wilayah Makanan (`objekdeteksi.pt`)**:
+   Model *YOLOv8 Object Detection* mendeteksi sekat nampan atau posisi makanan (`makanan_pokok`, `lauk`, `sayur`, `buah`, `minuman`, dan lainnya). Jika foto terhalang tangan penguji, model penyaring opsional `orang.pt` dapat mengabaikan kontur non-makanan (*person suppression*).
+2. **Tahap 2 — Identifikasi Menu Spesifik (`namamakanan.pt`)**:
+   Tiap potongan objek (*bounding box crop*) diperlebar dengan *padding konteks 30%*, lalu diprediksi oleh model klasifikasi 42 kelas menu Indonesia yang selaras dengan dataset gizi dan pembusukan.
+3. **Tahap 3 — Evaluasi Kesegaran Buah/Sayur (`kesegaranbuah.pt`)**:
+   Model klasifikasi 12 kelas (`fresh_*` / `stale_*`) menganalisis perubahan warna dan tekstur buah/sayur untuk mengeluarkan **Skor Kesegaran Visual (0-100%)** dan vonis:
    - 🟢 `layak`: Pangan segar prima, aroma dan tekstur terjaga.
    - 🟡 `peringatan`: Pangan mendekati batas kritis suhu, disarankan santap segera.
    - 🔴 `tolak`: Terindikasi basi/rusak, sistem otomatis mengunci boks dan membuka tiket insiden.
-4. **Tahap 4 — Pemetaan Nutrisi Instan**:
-   Nama hidangan yang teridentifikasi secara otomatis dipetakan ke tabel `nutrition_items` di PostgreSQL (disinkronkan dari dataset nutrisi kasar dan data gizi Kemenkes) untuk menghitung total Kalori, Protein, Karbohidrat, Lemak, dan Serat secara presisi.
+4. **Tahap 4 — Pemetaan Nutrisi & Pembusukan Instan**:
+   Kelas menu yang teridentifikasi dipetakan ke `nutrisi_42cls_selaras.csv` (Kalori, Protein, Karbohidrat, Lemak per 100 g) dan `spoilage_42cls_selaras.csv` (suhu simpan, umur simpan kulkas/freezer, tanda visual/aroma, tingkat risiko). Backend menyinkronkan keduanya ke tabel `nutrition_items` dan `spoilage_items` di PostgreSQL agar web dan mobile menghitung dari versi dataset yang sama.
 
 ---
 
@@ -226,7 +226,8 @@ GRANT ALL PRIVILEGES ON DATABASE kawangizi TO kawangizi;
    CORS_ORIGINS=http://localhost:5173,http://localhost:4173,http://localhost:8080,http://127.0.0.1:8080
    AI_BACKEND_URL=http://127.0.0.1:8083
    WEB_CLIENT_URL=http://localhost:5173
-   NUTRITION_DATA_PATH=data/dataset_nutrisi_kasar.csv
+   NUTRITION_DATA_PATH=data/nutrisi_42cls_selaras.csv
+   SPOILAGE_DATA_PATH=data/spoilage_42cls_selaras.csv
    EOF
    ```
 3. Unduh seluruh dependensi Go:
@@ -240,7 +241,8 @@ GRANT ALL PRIVILEGES ON DATABASE kawangizi TO kawangizi;
    **Output yang diharapkan**:
    ```text
    2026/10/16 11:38:32 ✅ Seed 3 akun demo selesai
-   2026/10/16 11:38:32 ✅ Seed 1346 item gizi dari data/dataset_nutrisi_kasar.csv
+   2026/10/16 11:38:32 ✅ Seed 68 item gizi dari data/nutrisi_42cls_selaras.csv
+   2026/10/16 11:38:32 ✅ Seed 42 item spoilage dari data/spoilage_42cls_selaras.csv
    🚀 Backend running at http://localhost:8080 (env: development)
    📖 Swagger UI available at http://localhost:8080/swagger/index.html
    ```
@@ -273,11 +275,10 @@ Buka jendela terminal baru:
    pip install -r requirements.txt
    ```
 4. Pastikan file model bobot AI telah berada di folder `backend/model_ai/`:
-   - `makanan_minuman.pt` (Pengenal menu Indonesia)
-   - `objek_deteksi.pt` (Detektor kompartemen nampan/makanan)
-   - `cooked_food_freshness_best.pt` (Penguji kesegaran pangan)
-   - `buah.pt` (Detektor sayur & buah)
-   - `orang.pt` (Penyaring objek orang)
+   - `namamakanan.pt` (Klasifikasi 42 kelas menu Indonesia)
+   - `objekdeteksi.pt` (Detektor kompartemen nampan/makanan)
+   - `kesegaranbuah.pt` (Klasifikasi kesegaran buah/sayur `fresh_*` / `stale_*`)
+   - `orang.pt` (opsional, penyaring objek orang)
 5. Jalankan layanan AI:
    ```bash
    uvicorn app.main:app --host 127.0.0.1 --port 8083

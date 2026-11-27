@@ -233,15 +233,19 @@ func componentCovered(tokens []string, expected []string) (string, bool) {
 func matchCompartment(comp CompartmentPrediction, expected []string) models.CompartmentMatch {
 	predicted := strings.TrimSpace(comp.MenuClassName)
 	match := models.CompartmentMatch{
-		Index:      comp.Index,
-		Cell:       comp.Cell,
-		BBoxNorm:   comp.BBoxNorm,
-		BBoxQuad:   comp.BBoxQuadNorm,
-		Empty:      comp.Empty,
-		Predicted:  predicted,
-		Confidence: clampConfidence(comp.MenuConfidence),
-		Mixed:      comp.Mixed,
-		Status:     models.CompartmentStatusReview,
+		Index:               comp.Index,
+		Cell:                comp.Cell,
+		BBoxNorm:            comp.BBoxNorm,
+		BBoxQuad:            comp.BBoxQuadNorm,
+		Empty:               comp.Empty,
+		Predicted:           predicted,
+		Confidence:          clampConfidence(comp.MenuConfidence),
+		Mixed:               comp.Mixed,
+		Status:              models.CompartmentStatusReview,
+		Nutrition:           comp.Nutrition,
+		Spoilage:            comp.Spoilage,
+		FreshnessDisplay:    comp.FreshnessDisplayName,
+		FreshnessConfidence: clampConfidence(comp.FreshnessConfidence),
 	}
 	match.PredictedDisplay = displayMenuName(comp.MenuDisplayName, predicted)
 

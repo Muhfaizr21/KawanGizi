@@ -1,0 +1,43 @@
+kelas_model,nama_tampil,sumber_food_item,metode_cocok,category,storage_temperature_C,max_fridge_days,max_freezer_months,spoilage_visual_signs,spoilage_odor_signs,risk,guideline
+apel,Apel,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+ayam_bakar,Ayam Bakar,cooked_chicken,SPESIFIK,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+ayam_goreng,Ayam Goreng,cooked_chicken,SPESIFIK,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+bakso,Bakso,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+biskuit_choco_chips,Biskuit Choco Chips,cooked_rice,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+burger,Burger,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+cabai,Cabai,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+capcay,Capcay,leafy_greens,FALLBACK_KATEGORI,produce,1-4,3.0,8.0,"wilting, slimy leaves",musty or sour odor,medium,USDA
+donat,Donat,cooked_rice,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+ikan_bakar,Ikan Bakar,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+ikan_goreng,Ikan Goreng,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+jeruk,Jeruk,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+kentang_goreng,Kentang Goreng,cooked_rice,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+kentang_rebus,Kentang Rebus,cooked_rice,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+kiwi,Kiwi,apple,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+mie_goreng,Mie Goreng,cooked_rice,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+nanas,Nanas,apple,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+nasi_goreng,Nasi Goreng,cooked_rice,SPESIFIK,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+nasi_kuning,Nasi Kuning,cooked_rice,SPESIFIK,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+nasi_putih,Nasi Putih,cooked_rice,SPESIFIK,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+nugget,Nugget,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+pempek,Pempek,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+pisang,Pisang,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+pizza,Pizza,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+puding,Puding,milk,FALLBACK_KATEGORI,dairy,1-4,5.0,1.0,"curdling, separation","sour, fermented odor",medium,USDA / FSSAI
+rendang_sapi,Rendang Sapi,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+roti_tawar,Roti Tawar,cooked_rice,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+sate,Sate,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+sayur_sop,Sayur Sop,leafy_greens,SPESIFIK,produce,1-4,3.0,8.0,"wilting, slimy leaves",musty or sour odor,medium,USDA
+spaghetti,Spaghetti,cooked_rice,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+steak,Steak,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+stroberi,Stroberi,apple,FALLBACK_KATEGORI,cooked_starch,≤4,1.0,6.0,"discoloration, drying, slime",sour or fermented odor,high (because of Bacillus cereus risk),USDA / FAO
+susu,Susu,milk,SPESIFIK,dairy,1-4,5.0,1.0,"curdling, separation","sour, fermented odor",medium,USDA / FSSAI
+tahu_goreng,Tahu Goreng,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+telur_balado,Telur Balado,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+telur_ceplok,Telur Ceplok,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+telur_dadar,Telur Dadar,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+telur_rebus,Telur Rebus,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+tempe_goreng,Tempe Goreng,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+terong_balado,Terong Balado,leafy_greens,FALLBACK_KATEGORI,produce,1-4,3.0,8.0,"wilting, slimy leaves",musty or sour odor,medium,USDA
+tomat,Tomat,cooked_chicken,FALLBACK_KATEGORI,poultry_cooked,≤4 / -18,3.0,4.0,"sliminess, mold (rare)",off or sour odor,high,USDA
+tumis_kangkung,Tumis Kangkung,leafy_greens,SPESIFIK,produce,1-4,3.0,8.0,"wilting, slimy leaves",musty or sour odor,medium,USDA

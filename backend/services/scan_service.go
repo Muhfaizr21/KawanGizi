@@ -82,6 +82,13 @@ type CompartmentPrediction struct {
 	DetectionConfidence float64            `json:"detection_confidence"`
 	Mixed               bool               `json:"mixed"`
 	Alternatives        map[string]float64 `json:"alternatives"`
+	// Nutrition dan Spoilage dilampirkan layanan AI dari dataset 42 kelas.
+	Nutrition *models.NutritionInfo `json:"nutrition"`
+	Spoilage  *models.SpoilageInfo  `json:"spoilage"`
+	// Kesegaran visual khusus buah/sayur dari checkpoint kesegaranbuah.pt.
+	FreshnessClassName   string  `json:"freshness_class_name"`
+	FreshnessDisplayName string  `json:"freshness_display_name"`
+	FreshnessConfidence  float64 `json:"freshness_confidence"`
 }
 
 // Prediction is the JSON contract of POST {AI_BACKEND_URL}/predict-tray
@@ -100,6 +107,8 @@ type Prediction struct {
 	FreshnessProbabilities map[string]float64      `json:"freshness_class_probabilities"`
 	TrayDetected           *bool                   `json:"tray_detected"`
 	Compartments           []CompartmentPrediction `json:"compartments"`
+	Nutrition              *models.NutritionInfo   `json:"nutrition"`
+	Spoilage               *models.SpoilageInfo    `json:"spoilage"`
 	LatencyMS              float64                 `json:"latency_ms"`
 }
 
@@ -581,6 +590,17 @@ func (s *scanService) SubmitScan(ctx context.Context, in ScanSubmission) (*model
 		}
 	}
 
+	// 4c. Informasi penyimpanan & pembusukan per kelas dari dataset 42 kelas.
+	spoilageItems := collectSpoilage(compartments)
+	spoilageNote := summarizeSpoilage(spoilageItems)
+	if len(spoilageItems) > 0 {
+		checks = append(checks, models.ScanCheck{
+			Label: "Informasi penyimpanan & pembusukan",
+			OK:    true,
+			Note:  spoilageNote,
+		})
+	}
+
 	freshNote := fmt.Sprintf("%s · keyakinan %.0f%%", freshDisplay, freshConfidence*100)
 	if !freshConfident {
 		freshNote += " · keyakinan rendah, perlu pemeriksaan petugas"
@@ -713,6 +733,8 @@ func (s *scanService) SubmitScan(ctx context.Context, in ScanSubmission) (*model
 		HoldTemp:            derefFloat(holdingTempC),
 		Checks:              checks,
 		Compartments:        compartments,
+		Spoilage:            spoilageItems,
+		SpoilageNote:        spoilageNote,
 		Note:                note,
 		AIClass:             freshClass,
 		AIConfidence:        freshConfidence,
@@ -748,9 +770,18 @@ func (s *scanService) SubmitScan(ctx context.Context, in ScanSubmission) (*model
 		result.NutritionNote = batchNutritionNote
 	}
 
-	// Fallback: bila gizi resep/komposisi manual tidak tersedia, perkirakan dari
-	// nama makanan yang dikenali AI per sekat (asumsi porsi 100 g, karena dataset
-	// gizi dinyatakan per 100 g). Bila sekat tidak ada, pakai nama menu utama.
+	// Fallback utama: gizi per kelas yang dilampirkan layanan AI dari dataset
+	// nutrisi 42 kelas. Nilainya sudah per 100 g sehingga diasumsikan 100 g.
+	if result.Macros == nil && len(result.Nutrition) == 0 {
+		if matches, macros := nutritionFromCompartments(compartments); macros != nil {
+			result.Macros = macros
+			result.Nutrition = matches
+			result.NutritionNote = "Perkiraan dari kelas makanan hasil deteksi (nilai gizi per 100 g dari dataset 42 kelas)."
+		}
+	}
+
+	// Fallback: bila gizi resep/komposisi manual dan kelas AI tidak tersedia,
+	// perkirakan dari nama makanan yang dikenali AI per sekat (asumsi 100 g).
 	if result.Macros == nil && len(result.Nutrition) == 0 && s.nutrition != nil {
 		nutritionItems := detectedNutritionItems(compartments, menuDisplay)
 		if len(nutritionItems) > 0 {
@@ -801,7 +832,6 @@ func (s *scanService) SubmitScan(ctx context.Context, in ScanSubmission) (*model
 	return result, nil
 }
 
-
 // buildKelayakanReport menyusun keluaran mode kelayakan dari klasifikasi
 // kesegaran dan konsistensi visual. Setiap indikator diturunkan dari angka yang
 // benar-benar dihitung model; hal yang tidak terukur (jamur, lendir) tidak dikarang.
@@ -816,11 +846,11 @@ func buildKelayakanReport(r *models.ScanResult) *models.KelayakanReport {
 
 	skor := math.Round(clampConfidence(r.Score) * 100)
 
+	// Label kesegaran hanyalah prediksi visual, bukan penetapan keamanan pangan.
+	// Label "stale/spoiled" tidak otomatis menjadikan hidangan tidak layak;
+	// status tetap Waspada sampai petugas memverifikasi aroma dan tekstur.
 	status := models.KelWaspada
-	switch {
-	case isSpoiledClass(r.FreshnessClass):
-		status = models.KelTidakLayak
-	case isFreshClass(r.FreshnessClass) && r.FreshnessConfidence >= minFreshnessConfidence:
+	if isFreshClass(r.FreshnessClass) && r.FreshnessConfidence >= minFreshnessConfidence {
 		status = models.KelLayak
 	}
 
@@ -828,6 +858,11 @@ func buildKelayakanReport(r *models.ScanResult) *models.KelayakanReport {
 
 	if strings.TrimSpace(r.FreshnessClass) == "" {
 		indikator = append(indikator, "Foto tidak cukup jelas untuk dinilai kesegaran; klasifikasi freshness tidak menghasilkan label.")
+	} else if isSpoiledClass(r.FreshnessClass) {
+		indikator = append(indikator, fmt.Sprintf(
+			"Model kesegaran visual menandai %s (keyakinan %.0f%%, skor %.0f/100). Ini prediksi visual, bukan penetapan tidak layak konsumsi.",
+			strings.TrimSpace(r.FreshnessDisplay), r.FreshnessConfidence*100, skor,
+		))
 	} else {
 		indikator = append(indikator, fmt.Sprintf(
 			"Klasifikasi kesegaran: %s (keyakinan %.0f%%, skor %.0f/100).",
@@ -864,6 +899,22 @@ func buildKelayakanReport(r *models.ScanResult) *models.KelayakanReport {
 		))
 	}
 
+	// Panduan penyimpanan per kelas bahan dari dataset spoilage, bukan asumsi.
+	if len(r.Spoilage) > 0 {
+		names := make([]string, 0, len(r.Spoilage))
+		for _, item := range r.Spoilage {
+			label := strings.TrimSpace(item.DisplayName)
+			if label == "" {
+				label = strings.ReplaceAll(item.ClassName, "_", " ")
+			}
+			names = append(names, label)
+		}
+		indikator = append(indikator, fmt.Sprintf(
+			"Bahan terdeteksi untuk panduan penyimpanan: %s (suhu dan masa tahan acuan per bahan di bawah).",
+			strings.Join(names, ", "),
+		))
+	}
+
 	// Suhu adalah penyebab tidak layak yang paling sering terjadi di lapangan.
 	if r.HoldTemp > 0 {
 		if r.HoldTemp > 5 {
@@ -877,11 +928,16 @@ func buildKelayakanReport(r *models.ScanResult) *models.KelayakanReport {
 	rekomendasi := ""
 	switch status {
 	case models.KelTidakLayak:
-		peringatan = "Terdeteksi tanda tidak layak. Sisa makanan tidak boleh disajikan kepada siswa dan harus dikarantina."
+		peringatan = "Suhu penyimpanan terukur melewati ambang aman. Tahan penyajian sampai petugas memverifikasi."
 		rekomendasi = "Terapkan karantina pada menu Karantina di halaman Dapur SPPG, lalu minta verifikasi ulang oleh kepala sekolah."
 	case models.KelWaspada:
-		peringatan = "Terdapat indikasi yang perlu diperiksa lebih lanjut sebelum makanan disajikan."
-		rekomendasi = "Periksa kembali aroma, tekstur, dan warna makanan secara langsung. Bila tetap meragukan, lakukan karantina."
+		if isSpoiledClass(r.FreshnessClass) {
+			peringatan = "Model kesegaran visual menandai kemungkinan penurunan kesegaran. Ini prediksi visual, bukan penetapan tidak layak konsumsi; cocokkan dengan panduan penyimpanan per bahan di bawah dan verifikasi langsung."
+			rekomendasi = "Periksa aroma, tekstur, dan warna secara langsung. Bandingkan dengan suhu simpan dan masa tahan acuan tiap bahan. Bila masih sesuai, hidangan dapat disajikan; bila meragukan, karantina untuk verifikasi petugas."
+		} else {
+			peringatan = "Terdapat indikasi yang perlu diperiksa lebih lanjut sebelum makanan disajikan."
+			rekomendasi = "Periksa kembali aroma, tekstur, dan warna makanan secara langsung. Bila tetap meragukan, lakukan karantina."
+		}
 	default:
 		rekomendasi = "Makanan layak disajikan. Simpan pada suhu holding ≤ 5 °C dan gunakan pada hari yang sama."
 	}
@@ -896,6 +952,7 @@ func buildKelayakanReport(r *models.ScanResult) *models.KelayakanReport {
 		IndikatorVisual:    indikator,
 		PeringatanKeamanan: peringatan,
 		Rekomendasi:        rekomendasi,
+		SpoilageItems:      r.Spoilage,
 	}
 }
 
@@ -966,7 +1023,7 @@ func buildNutrisiReport(r *models.ScanResult) *models.NutrisiReport {
 	}
 
 	return &models.NutrisiReport{
-		NamaHidrangan:       nama,
+		NamaHidrangan:      nama,
 		EstimasiBeratPorsi: formatGram(totalGram),
 		RincianBahan:       bahan,
 		Makronutrisi:       makro,
@@ -1244,7 +1301,7 @@ type scanDedupEntry struct {
 
 // duplicateScanWindow adalah rentang waktu foto yang sama dianggap duplikat.
 // Cukup lebar untuk menutup klik ganda, retry jaringan, dan render ulang
-//-dropdown, tetapi tetap sempit supaya validator boleh memindai ulang foto
+// -dropdown, tetapi tetap sempit supaya validator boleh memindai ulang foto
 // yang sama setelah memang melakukan pemeriksaan ulang sendiri.
 const duplicateScanWindow = 2 * time.Minute
 
@@ -1280,4 +1337,109 @@ func setCachedScan(key string, res *models.ScanResult) {
 		result:    res,
 		createdAt: now,
 	}
+}
+
+// nutritionFromCompartments menjumlahkan gizi per kelas yang dilampirkan
+// layanan AI. Nilai dataset dinyatakan per 100 g, jadi tiap sekat dihitung
+// sebagai porsi 100 g dan duplikat kelas yang sama tidak dihitung dua kali.
+func nutritionFromCompartments(compartments []models.CompartmentMatch) ([]models.NutritionMatch, *models.Macros) {
+	var matches []models.NutritionMatch
+	seen := make(map[string]bool)
+	for _, comp := range compartments {
+		if comp.Empty || comp.Nutrition == nil {
+			continue
+		}
+		n := comp.Nutrition
+		if n.Calories == 0 && n.Protein == 0 && n.Carbs == 0 && n.Fat == 0 {
+			continue
+		}
+		name := strings.TrimSpace(n.DisplayName)
+		if name == "" {
+			name = strings.ReplaceAll(n.ClassName, "_", " ")
+		}
+		key := strings.ToLower(strings.TrimSpace(name))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		matches = append(matches, models.NutritionMatch{
+			Name:      name,
+			MatchedTo: "dataset gizi 42 kelas",
+			WeightG:   100,
+			Energy:    round1(n.Calories),
+			Protein:   round1(n.Protein),
+			Fat:       round1(n.Fat),
+			Carbs:     round1(n.Carbs),
+		})
+	}
+	if len(matches) == 0 {
+		return nil, nil
+	}
+
+	total := &models.Macros{}
+	for _, m := range matches {
+		total.Energy += m.Energy
+		total.Protein += m.Protein
+		total.Fat += m.Fat
+		total.Carbs += m.Carbs
+	}
+	total.Energy = round1(total.Energy)
+	total.Protein = round1(total.Protein)
+	total.Fat = round1(total.Fat)
+	total.Carbs = round1(total.Carbs)
+	return matches, total
+}
+
+// collectSpoilage mengumpulkan informasi pembusukan unik dari sekat yang
+// berisi makanan.
+func collectSpoilage(compartments []models.CompartmentMatch) []models.SpoilageInfo {
+	var out []models.SpoilageInfo
+	seen := make(map[string]bool)
+	for _, comp := range compartments {
+		if comp.Empty || comp.Spoilage == nil {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(comp.Spoilage.ClassName))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, *comp.Spoilage)
+	}
+	return out
+}
+
+// summarizeSpoilage merangkum umur simpan dan tingkat risiko tiap kelas.
+func summarizeSpoilage(items []models.SpoilageInfo) string {
+	if len(items) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(items))
+	highRisk := 0
+	for _, item := range items {
+		label := strings.TrimSpace(item.DisplayName)
+		if label == "" {
+			label = strings.ReplaceAll(item.ClassName, "_", " ")
+		}
+		detail := label
+		if item.MaxFridgeDays > 0 {
+			detail += fmt.Sprintf(" (kulkas %g hari", item.MaxFridgeDays)
+			if item.MaxFreezerMonths > 0 {
+				detail += fmt.Sprintf(", freezer %g bulan", item.MaxFreezerMonths)
+			}
+			detail += ")"
+		}
+		if strings.TrimSpace(item.Risk) != "" {
+			detail += " · risiko " + strings.TrimSpace(item.Risk)
+		}
+		parts = append(parts, detail)
+		if strings.Contains(strings.ToLower(item.Risk), "high") {
+			highRisk++
+		}
+	}
+	note := strings.Join(parts, "; ")
+	if highRisk > 0 {
+		note += fmt.Sprintf(" · %d kelas berisiko tinggi, utamakan pemeriksaan aroma dan tekstur", highRisk)
+	}
+	return note
 }

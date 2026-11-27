@@ -49,8 +49,12 @@ type Config struct {
 	// WebClientURL: alamat klien web (React) untuk ditampilkan pada landing page root.
 	WebClientURL string
 
-	// NutritionDataPath: path CSV dataset gizi (backend/data/dataset_nutrisi_kasar.csv).
+	// NutritionDataPath: path CSV dataset gizi 42 kelas (backend/data/nutrisi_42cls_selaras.csv).
 	NutritionDataPath string
+
+	// SpoilageDataPath: path CSV informasi pembusukan 42 kelas
+	// (backend/data/spoilage_42cls_selaras.csv).
+	SpoilageDataPath string
 
 	// aiBackendURLConfigured mencatat apakah AI_BACKEND_URL benar-benar diisi
 	// lewat environment. Tanpa penanda ini, produksi diam-diam memakai default
@@ -124,7 +128,8 @@ func LoadConfig() *Config {
 
 		WebClientURL: getEnv("WEB_CLIENT_URL", "http://localhost:5173"),
 
-		NutritionDataPath: getEnv("NUTRITION_DATA_PATH", "data/dataset_nutrisi_kasar.csv"),
+		NutritionDataPath: getEnv("NUTRITION_DATA_PATH", "data/nutrisi_42cls_selaras.csv"),
+		SpoilageDataPath:  getEnv("SPOILAGE_DATA_PATH", "data/spoilage_42cls_selaras.csv"),
 
 		aiBackendURLConfigured: strings.TrimSpace(os.Getenv("AI_BACKEND_URL")) != "",
 	}

@@ -1,0 +1,43 @@
+kelas_model,nama_tampil,sumber_name_csv,status,kalori,protein,karbo,lemak
+apel,Apel,Apel,ADA_DATA,58.0,0.3,14.9,0.4
+ayam_bakar,Ayam Bakar,Ayam  goreng Kentuckysayap,ADA_DATA,297.0,35.9,1.6,15.2
+ayam_goreng,Ayam Goreng,Ayam  goreng Kentuckysayap,ADA_DATA,297.0,35.9,1.6,15.2
+bakso,Bakso,Bakso,ADA_DATA,76.0,4.1,9.2,2.5
+biskuit_choco_chips,Biskuit Choco Chips,Biskuit,ADA_DATA,458.0,6.9,75.1,14.4
+burger,Burger,Beef burger,ADA_DATA,258.0,10.6,32.5,9.5
+cabai,Cabai,Cabai merah segar,ADA_DATA,36.0,1.0,7.3,0.3
+capcay,Capcay,,KOSONG_0,0.0,0.0,0.0,0.0
+donat,Donat,,KOSONG_0,0.0,0.0,0.0,0.0
+ikan_bakar,Ikan Bakar,Ikan baung bakar,ADA_DATA,144.0,17.8,5.2,5.8
+ikan_goreng,Ikan Goreng,Ikan Asin bilis goreng,ADA_DATA,380.0,33.6,0.0,27.5
+jeruk,Jeruk,Jeruk banjar segar,ADA_DATA,61.0,0.8,14.1,0.2
+kentang_goreng,Kentang Goreng,Kentang,ADA_DATA,83.0,2.0,19.1,0.1
+kentang_rebus,Kentang Rebus,Kentang,ADA_DATA,83.0,2.0,19.1,0.1
+kiwi,Kiwi,,KOSONG_0,0.0,0.0,0.0,0.0
+mie_goreng,Mie Goreng,Mie Goreng,ADA_DATA,468.0,7.6,62.4,20.4
+nanas,Nanas,Nanas,ADA_DATA,52.0,0.4,13.7,0.2
+nasi_goreng,Nasi Goreng,Nasi Goreng,ADA_DATA,276.0,3.2,30.2,3.2
+nasi_kuning,Nasi Kuning,Nasi,ADA_DATA,180.0,3.0,39.8,0.3
+nasi_putih,Nasi Putih,Nasi,ADA_DATA,180.0,3.0,39.8,0.3
+nugget,Nugget,,KOSONG_0,0.0,0.0,0.0,0.0
+pempek,Pempek,Pempek adaan,ADA_DATA,162.0,4.9,27.8,3.0
+pisang,Pisang,Getuk pisang,ADA_DATA,144.0,1.1,34.1,0.4
+pizza,Pizza,,KOSONG_0,0.0,0.0,0.0,0.0
+puding,Puding,,KOSONG_0,0.0,0.0,0.0,0.0
+rendang_sapi,Rendang Sapi,Rendang sapi masakan,ADA_DATA,193.0,22.6,7.8,7.9
+roti_tawar,Roti Tawar,Roti Putih,ADA_DATA,248.0,8.0,50.0,1.2
+sate,Sate,Sate Bandeng,ADA_DATA,283.0,12.1,20.9,16.8
+sayur_sop,Sayur Sop,Sayur sop,ADA_DATA,27.0,1.3,1.0,2.0
+spaghetti,Spaghetti,Spaghetti,ADA_DATA,139.0,7.4,22.6,2.1
+steak,Steak,,KOSONG_0,0.0,0.0,0.0,0.0
+stroberi,Stroberi,,KOSONG_0,0.0,0.0,0.0,0.0
+susu,Susu,Kepala Susu (Krim),ADA_DATA,204.0,2.6,4.0,20.0
+tahu_goreng,Tahu Goreng,Tahu goreng,ADA_DATA,115.0,9.7,2.5,8.5
+telur_balado,Telur Balado,Kalio telur masakan,ADA_DATA,193.0,10.6,9.7,12.4
+telur_ceplok,Telur Ceplok,Telur Ayam ceplok,ADA_DATA,383.0,15.1,8.3,32.9
+telur_dadar,Telur Dadar,Telur Ayam dadar,ADA_DATA,251.0,16.3,1.4,19.4
+telur_rebus,Telur Rebus,Kalio telur masakan,ADA_DATA,193.0,10.6,9.7,12.4
+tempe_goreng,Tempe Goreng,Tempe Goreng,ADA_DATA,328.0,18.4,12.8,23.2
+terong_balado,Terong Balado,Terong,ADA_DATA,24.0,1.1,5.5,0.2
+tomat,Tomat,Tomat Masak,ADA_DATA,20.0,1.0,4.2,0.3
+tumis_kangkung,Tumis Kangkung,Kangkung tumis,ADA_DATA,52.0,1.8,3.0,3.6

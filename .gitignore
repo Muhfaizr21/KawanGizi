@@ -33,11 +33,19 @@ __pycache__/
 *$py.class
 *.so
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
+<<<<<<< Updated upstream
 /dokumen
 
 
 # Flutter Mobile Project
 kawangizi/
+=======
+# Python virtualenv (dibuat ulang dari requirements.txt)
+venv/
+.venv/
+>>>>>>> Stashed changes

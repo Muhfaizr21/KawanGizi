@@ -126,6 +126,19 @@ CREATE TABLE IF NOT EXISTS nutrition_items (
 	fat          DOUBLE PRECISION NOT NULL DEFAULT 0,
 	carbohydrate DOUBLE PRECISION NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS spoilage_items (
+	class_name          TEXT PRIMARY KEY,
+	display_name        TEXT NOT NULL DEFAULT '',
+	category            TEXT NOT NULL DEFAULT '',
+	storage_temperature TEXT NOT NULL DEFAULT '',
+	max_fridge_days     DOUBLE PRECISION NOT NULL DEFAULT 0,
+	max_freezer_months  DOUBLE PRECISION NOT NULL DEFAULT 0,
+	visual_signs        TEXT NOT NULL DEFAULT '',
+	odor_signs          TEXT NOT NULL DEFAULT '',
+	risk                TEXT NOT NULL DEFAULT '',
+	guideline           TEXT NOT NULL DEFAULT ''
+);
 `
 
 // Migrate creates the schema (idempotent).
@@ -181,14 +194,12 @@ func Seed(ctx context.Context) error {
 	return nil
 }
 
-// SeedNutrition menyinkronkan nutrition_items dari CSV dataset gizi.
-// Tabel ini adalah salinan dataset sumber; setiap boot memperbarui data agar
-// web dan mobile selalu menghitung makro dari versi dataset yang sama.
-func SeedNutrition(ctx context.Context, path string) error {
+// readCSVRecords membaca CSV dengan header fleksibel (nama kolom apa pun
+// urutannya) dan mengembalikan peta indeks kolom ternormalisasi + baris data.
+func readCSVRecords(path string) (map[string]int, [][]string, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		log.Printf("⚠️ Dataset gizi %q tidak ditemukan — tabel nutrition_items kosong\n", path)
-		return nil
+		return nil, nil, err
 	}
 	defer file.Close()
 
@@ -198,46 +209,101 @@ func SeedNutrition(ctx context.Context, path string) error {
 
 	records, err := reader.ReadAll()
 	if err != nil {
-		return fmt.Errorf("membaca %s: %w", path, err)
+		return nil, nil, err
+	}
+	if len(records) == 0 {
+		return map[string]int{}, nil, nil
 	}
 
-	// Baris pertama adalah header (Calories,Proteins,Fat,Carbohydrate,Name).
+	columns := make(map[string]int, len(records[0]))
+	for index, name := range records[0] {
+		key := strings.ToLower(strings.TrimSpace(name))
+		key = strings.NewReplacer(" ", "_", "-", "_").Replace(key)
+		columns[key] = index
+	}
+	return columns, records[1:], nil
+}
+
+// csvField mengambil nilai kolom pertama yang cocok dari daftar alias.
+func csvField(row []string, columns map[string]int, keys ...string) string {
+	for _, key := range keys {
+		if index, ok := columns[key]; ok && index < len(row) {
+			return strings.TrimSpace(row[index])
+		}
+	}
+	return ""
+}
+
+func parseCSVFloat(value string) (float64, bool) {
+	value = strings.TrimSpace(strings.ReplaceAll(value, ",", "."))
+	if value == "" {
+		return 0, false
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return 0, false
+	}
+	return parsed, true
+}
+
+// SeedNutrition menyinkronkan nutrition_items dari CSV dataset gizi.
+// Format utama adalah nutrisi_42cls_selaras.csv
+// (kelas_model,nama_tampil,...,kalori,protein,karbo,lemak); format lama
+// (Calories,Proteins,Fat,Carbohydrate,Name) tetap diterima agar deploy lama
+// tidak gagal. Setiap boot memperbarui data agar web dan mobile menghitung
+// makro dari versi dataset yang sama.
+func SeedNutrition(ctx context.Context, path string) error {
+	columns, rows, err := readCSVRecords(path)
+	if err != nil {
+		log.Printf("⚠️ Dataset gizi %q tidak ditemukan — tabel nutrition_items kosong\n", path)
+		return nil
+	}
+
 	var items []models.NutritionItem
+	seen := make(map[string]bool)
 	skipped := 0
-	for i, row := range records {
-		if i == 0 {
-			continue
+	add := func(name string, item models.NutritionItem) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return
 		}
-		if len(row) < 5 {
-			skipped++
-			continue
-		}
-		item := models.NutritionItem{Name: strings.TrimSpace(row[4])}
-		item.Calories, err = strconv.ParseFloat(strings.TrimSpace(row[0]), 64)
-		if err != nil {
-			skipped++
-			continue
-		}
-		item.Protein, err = strconv.ParseFloat(strings.TrimSpace(row[1]), 64)
-		if err != nil {
-			skipped++
-			continue
-		}
-		item.Fat, err = strconv.ParseFloat(strings.TrimSpace(row[2]), 64)
-		if err != nil {
-			skipped++
-			continue
-		}
-		item.Carbohydrate, err = strconv.ParseFloat(strings.TrimSpace(row[3]), 64)
-		if err != nil {
-			skipped++
-			continue
-		}
-		if item.Name == "" {
-			skipped++
-			continue
-		}
+		item.Name = name
+		seen[name] = true
 		items = append(items, item)
+	}
+	for _, row := range rows {
+		status := strings.ToUpper(csvField(row, columns, "status"))
+		calories, okCal := parseCSVFloat(csvField(row, columns, "kalori", "calories"))
+		protein, okPro := parseCSVFloat(csvField(row, columns, "protein", "proteins"))
+		fat, okFat := parseCSVFloat(csvField(row, columns, "lemak", "fat"))
+		carbs, okCarb := parseCSVFloat(csvField(row, columns, "karbo", "carbohydrate"))
+		if !okCal || !okPro || !okFat || !okCarb {
+			skipped++
+			continue
+		}
+		// Baris KOSONG_0 berarti kelas belum punya data gizi; jangan dimasukkan
+		// agar pencocokan tidak menghasilkan angka nol yang menyesatkan.
+		if status == "KOSONG_0" || (calories == 0 && protein == 0 && fat == 0 && carbs == 0) {
+			skipped++
+			continue
+		}
+		classKey := csvField(row, columns, "kelas_model")
+		name := csvField(row, columns, "nama_tampil", "name")
+		if name == "" {
+			name = strings.ReplaceAll(classKey, "_", " ")
+		}
+		item := models.NutritionItem{
+			Calories:     calories,
+			Protein:      protein,
+			Fat:          fat,
+			Carbohydrate: carbs,
+		}
+		add(name, item)
+		// Simpan juga kunci kelas (garis bawah -> spasi) sebagai alias agar
+		// nama kelas model dan nama tampilan sama-sama bisa dicocokkan.
+		if alias := strings.TrimSpace(strings.ReplaceAll(classKey, "_", " ")); alias != "" {
+			add(alias, item)
+		}
 	}
 
 	if len(items) == 0 {
@@ -272,5 +338,86 @@ func SeedNutrition(ctx context.Context, path string) error {
 		return fmt.Errorf("menutup transaksi seed gizi: %w", err)
 	}
 	log.Printf("✅ Seed %d item gizi dari %s (%d baris dilewati)\n", len(items), path, skipped)
+	return nil
+}
+
+// SeedSpoilage menyinkronkan spoilage_items dari CSV informasi pembusukan
+// (spoilage_42cls_selaras.csv). Data ini menjadi acuan suhu penyimpanan,
+// umur simpan, tanda visual/aroma, dan tingkat risiko tiap kelas menu.
+func SeedSpoilage(ctx context.Context, path string) error {
+	columns, rows, err := readCSVRecords(path)
+	if err != nil {
+		log.Printf("⚠️ Dataset spoilage %q tidak ditemukan — tabel spoilage_items kosong\n", path)
+		return nil
+	}
+
+	var items []models.SpoilageItem
+	skipped := 0
+	for _, row := range rows {
+		classKey := strings.ToLower(strings.TrimSpace(csvField(row, columns, "kelas_model")))
+		if classKey == "" {
+			skipped++
+			continue
+		}
+		fridge, _ := parseCSVFloat(csvField(row, columns, "max_fridge_days"))
+		freezer, _ := parseCSVFloat(csvField(row, columns, "max_freezer_months"))
+		display := csvField(row, columns, "nama_tampil")
+		if display == "" {
+			display = strings.ReplaceAll(classKey, "_", " ")
+		}
+		items = append(items, models.SpoilageItem{
+			ClassName:          classKey,
+			DisplayName:        display,
+			Category:           csvField(row, columns, "category"),
+			StorageTemperature: csvField(row, columns, "storage_temperature_c"),
+			MaxFridgeDays:      fridge,
+			MaxFreezerMonths:   freezer,
+			VisualSigns:        csvField(row, columns, "spoilage_visual_signs"),
+			OdorSigns:          csvField(row, columns, "spoilage_odor_signs"),
+			Risk:               csvField(row, columns, "risk"),
+			Guideline:          csvField(row, columns, "guideline"),
+		})
+	}
+
+	if len(items) == 0 {
+		log.Printf("⚠️ Tidak ada baris valid di %s — tabel spoilage_items kosong\n", path)
+		return nil
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("memulai transaksi seed spoilage: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM spoilage_items`); err != nil {
+		return fmt.Errorf("mengosongkan salinan dataset spoilage: %w", err)
+	}
+
+	for _, item := range items {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO spoilage_items (class_name, display_name, category, storage_temperature,
+				max_fridge_days, max_freezer_months, visual_signs, odor_signs, risk, guideline)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (class_name) DO UPDATE SET
+				display_name = EXCLUDED.display_name,
+				category = EXCLUDED.category,
+				storage_temperature = EXCLUDED.storage_temperature,
+				max_fridge_days = EXCLUDED.max_fridge_days,
+				max_freezer_months = EXCLUDED.max_freezer_months,
+				visual_signs = EXCLUDED.visual_signs,
+				odor_signs = EXCLUDED.odor_signs,
+				risk = EXCLUDED.risk,
+				guideline = EXCLUDED.guideline`,
+			item.ClassName, item.DisplayName, item.Category, item.StorageTemperature,
+			item.MaxFridgeDays, item.MaxFreezerMonths, item.VisualSigns, item.OdorSigns,
+			item.Risk, item.Guideline); err != nil {
+			return fmt.Errorf("seed spoilage %q: %w", item.ClassName, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("menutup transaksi seed spoilage: %w", err)
+	}
+	log.Printf("✅ Seed %d item spoilage dari %s (%d baris dilewati)\n", len(items), path, skipped)
 	return nil
 }

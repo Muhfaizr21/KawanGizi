@@ -64,6 +64,9 @@ func main() {
 	if err := database.SeedNutrition(bootCtx, cfg.NutritionDataPath); err != nil {
 		log.Fatalf("Seed nutrition failed: %v\n", err)
 	}
+	if err := database.SeedSpoilage(bootCtx, cfg.SpoilageDataPath); err != nil {
+		log.Fatalf("Seed spoilage failed: %v\n", err)
+	}
 	if err := database.SeedValidatorDemo(bootCtx); err != nil {
 		log.Fatalf("Seed validator demo failed: %v\n", err)
 	}

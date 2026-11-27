@@ -59,3 +59,11 @@ def test_freshness_labels_are_indonesian():
     assert freshness_label('Spoiled') == 'Basi'
     assert freshness_label('Segar') == 'Segar'
     assert set(FRESHNESS_LABEL_ID) == {'Fresh', 'Spoiled'}
+
+
+def test_fruit_vegetable_freshness_classes_are_labelled():
+    # Checkpoint kesegaranbuah.pt memakai kelas fresh_/stale_ per buah/sayur.
+    assert freshness_label('fresh_apple') == 'Apel Segar'
+    assert freshness_label('stale_tomato') == 'Tomat Basi'
+    assert freshness_label('fresh_bitter_gourd') == 'Pare Segar'
+    assert freshness_label('stale_capsicum') == 'Paprika Basi'
