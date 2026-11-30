@@ -118,7 +118,7 @@ func LoadConfig() *Config {
 		JWTSecret:           getEnv("JWT_SECRET", "kawangizi-dev-secret-ganti-di-produksi"),
 		JWTAccessTTLMinutes: accessTTL,
 		JWTRefreshTTLHours:  refreshTTL,
-		CORSOrigins:         strings.Split(getEnv("CORS_ORIGINS", "http://kawangizi.miomidev.com,https://kawangizi.miomidev.com,https://kawangizi.rentgoindonesia.com,http://localhost:5173,http://localhost:4173,http://localhost:8081,http://127.0.0.1:8081,http://localhost:8084"), ","),
+		CORSOrigins:         strings.Split(getEnv("CORS_ORIGINS", "https://kawangizi.my.id,http://kawangizi.my.id,https://api.kawangizi.my.id,http://api.kawangizi.my.id,http://localhost:8084,http://127.0.0.1:8084,http://kawangizi.miomidev.com,https://kawangizi.miomidev.com,https://kawangizi.rentgoindonesia.com,http://localhost:5173,http://localhost:4173,http://localhost:8081,http://127.0.0.1:8081"), ","),
 
 		AIBackendURL:         getEnv("AI_BACKEND_URL", defaultAIURL),
 		AIRequestTimeout:     aiRequestTimeout,

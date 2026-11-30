@@ -12,9 +12,15 @@ export default defineConfig({
   server: {
     port: 8084,
     host: true,
+    allowedHosts: ['kawangizi.my.id', '.kawangizi.my.id'],
     hmr: {
       clientPort: 8084,
     },
+  },
+  preview: {
+    port: 8084,
+    host: true,
+    allowedHosts: ['kawangizi.my.id', '.kawangizi.my.id'],
   },
   plugins: [
     react(),

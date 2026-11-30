@@ -4,7 +4,7 @@ import (
 	"backend/config"
 	"backend/controllers"
 	"backend/database"
-	_ "backend/docs"
+	"backend/docs"
 	"backend/middlewares"
 	"backend/repositories"
 	"backend/routes"
@@ -39,6 +39,14 @@ func main() {
 	if err := cfg.Validate(); err != nil {
 		log.Fatalf("Security posture validation failed: %v\n", err)
 	}
+
+	// Dynamically adjust Swagger host to support Cloudflare tunnel (api.kawangizi.my.id) and localhost
+	if h := os.Getenv("SWAGGER_HOST"); h != "" {
+		docs.SwaggerInfo.Host = h
+	} else {
+		docs.SwaggerInfo.Host = "" // Empty host allows Swagger UI to use current origin dynamically
+	}
+	docs.SwaggerInfo.Schemes = []string{"https", "http"}
 
 	bootCtx, bootCancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer bootCancel()

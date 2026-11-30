@@ -29,6 +29,9 @@ function normalizeBaseUrl(url) {
     if (trimmed.startsWith('http://kawangizi.miomidev.com')) {
       return trimmed.replace(/^http:\/\//i, 'https://')
     }
+    if (trimmed.startsWith('http://api.kawangizi.my.id')) {
+      return trimmed.replace(/^http:\/\//i, 'https://')
+    }
   }
 
   return trimmed
@@ -59,8 +62,8 @@ function resolveApiBase() {
     }
   }
 
-  // Fallback backend VPS produksi
-  return normalizeBaseUrl('http://kawangizi.miomidev.com')
+  // Fallback backend produksi / Cloudflare tunnel
+  return normalizeBaseUrl('https://api.kawangizi.my.id')
 }
 
 /**

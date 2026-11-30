@@ -18,6 +18,11 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 			origin := r.Header.Get("Origin")
 			if origin != "" {
 				isAllowed := allowed[origin] ||
+					origin == "https://kawangizi.my.id" ||
+					origin == "http://kawangizi.my.id" ||
+					origin == "https://api.kawangizi.my.id" ||
+					origin == "http://api.kawangizi.my.id" ||
+					strings.HasSuffix(origin, ".kawangizi.my.id") ||
 					origin == "https://kawangizi.miomidev.com" ||
 					origin == "http://kawangizi.miomidev.com" ||
 					strings.HasSuffix(origin, ".miomidev.com") ||
