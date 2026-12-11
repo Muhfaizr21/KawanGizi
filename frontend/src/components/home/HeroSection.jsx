@@ -2,19 +2,15 @@ import { useState } from 'react'
 import Image from 'next/image'
 import heroAuraImg from '../../assets/hero-aura.png'
 import KawangiziLogo from '@/assets/kawangizi-logo.webp'
-import { useAuth } from '../../context/AuthContext'
-import { homeForRole } from '../../lib/api'
 import { usePWA } from '../../context/PWAContext'
-import { ArrowRight, Smartphone, Download, CheckCircle2, X, Share, ShieldCheck, Zap } from 'lucide-react'
+import { Smartphone, Download, CheckCircle2, X, Share, ShieldCheck, Zap } from 'lucide-react'
+
+const APK_DOWNLOAD_URL = 'https://github.com/yaaeww/kawangizi/releases/download/v1.0.0/app-release.apk'
 
 export function HeroSection() {
-  const { user } = useAuth()
   const { isInstalled, deferredPrompt, setDeferredPrompt, isIOS } = usePWA()
   const [installing, setInstalling] = useState(false)
   const [showInstallModal, setShowInstallModal] = useState(false)
-
-  const primaryTarget = user ? homeForRole(user.role) : '/login'
-  const primaryLabel = user ? 'Buka Dasbor' : 'Mulai Sekarang'
 
   const handleInstallClick = () => {
     setShowInstallModal(true)
@@ -61,11 +57,11 @@ export function HeroSection() {
           KawanGizi memadukan Computer Vision YOLOv8 dan arsitektur terdesentralisasi untuk menskrining kelayakan fisik makanan serta mengestimasi kandungan makronutrien secara instan untuk mencegah risiko keracunan pangan dan menjaga mutu nutrisi anak.
         </p>
 
-        {/* CTA Actions: Mulai Sekarang + Functional Instant Install Shortcut */}
+        {/* CTA Actions: Unduh APK + Functional Instant Install Shortcut */}
         <div className="mt-7 sm:mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 max-w-sm sm:max-w-md mx-auto">
           <a
-            href="https://github.com/yaaeww/kawangizi/releases/download/v1.0.0/app-release.apk"
-            target="_blank"
+            href={APK_DOWNLOAD_URL}
+            download="app-release.apk"
             rel="noopener noreferrer"
             className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-gray-900 px-7 py-3.5 text-xs font-bold uppercase tracking-widest text-white shadow-md transition-all hover:bg-black hover:scale-[1.02] active:scale-[0.98]"
           >
