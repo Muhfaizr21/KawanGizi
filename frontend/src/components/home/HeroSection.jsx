@@ -64,11 +64,13 @@ export function HeroSection() {
         {/* CTA Actions: Mulai Sekarang + Functional Instant Install Shortcut */}
         <div className="mt-7 sm:mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 max-w-sm sm:max-w-md mx-auto">
           <a
-            href={primaryTarget}
+            href="https://github.com/yaaeww/kawangizi/releases/download/v1.0.0/app-release.apk"
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-gray-900 px-7 py-3.5 text-xs font-bold uppercase tracking-widest text-white shadow-md transition-all hover:bg-black hover:scale-[1.02] active:scale-[0.98]"
           >
-            <span>{primaryLabel}</span>
-            <ArrowRight className="h-4 w-4" />
+            <span>Unduh .APK</span>
+            <Download className="h-4 w-4" />
           </a>
 
           {!isInstalled ? (
